@@ -2171,11 +2171,11 @@ router.post('/risk/:strategy/result',async(req,res)=>{if(!resultAuth(req))return
 router.get('/report/status',auth,async(req,res)=>{const d=istDateKey(),rows=await getDailyClosedTrades(d),wins=rows.filter(x=>x.result==='WIN').length,losses=rows.filter(x=>x.result==='LOSS').length;res.json({success:true,dateIST:d,trades:rows.length,wins,losses,breakeven:rows.filter(x=>x.result==='BE').length,winRate:wins+losses?round(wins/(wins+losses)*100,2):null,net:round(rows.reduce((a,x)=>a+(Number(x.pnl??x.profitLoss)||0),0),2),records:rows});});
 router.get('/risk/status',(req,res)=>res.json({success:true,fixedLotSize:LOT_SIZE,compounding:false,strategies:Object.keys(telegramEnabledByStrategy).length}));
   hostApp.use('/engine', router);
-  return {scan:periodicScan,dailyReport:sendDailyReport,scheduleDailyReport};
+  return {scan:periodicScan,dailyReport:sendDailyReport,scheduleDailyReport,pollTelegramCommands};
 }
 
 /* Legacy Strategy #5 / P78 / Order Flow / Master scan schedules are disabled. */
-setInterval(pollTelegramCommands, 4000);
+setInterval(() => newStrategyEngine.pollTelegramCommands(), 4000);
 const newStrategyEngine = installNewStrategyEngine(app);
 setTimeout(() => newStrategyEngine.scan(), 15000);
 setInterval(() => newStrategyEngine.scan(), 15000);
