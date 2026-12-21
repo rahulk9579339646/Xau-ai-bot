@@ -29,7 +29,7 @@ app.use((req,res,next)=>{
 
 // Legacy strategy decision endpoints are intentionally retired. The new engine is served under /engine.
 app.use((req,res,next)=>{
-  const retired = new Set(['/strategy5/decision','/strategy5/status','/p78/decision','/p78/consume','/p78/status','/orderflow/execution-signal','/orderflow/signal','/orderflow/status','/orderflow/footprint','/master/decision','/master/status']);
+  const retired = new Set(['/strategy5/decision','/strategy5/status','/p78/decision','/p78/status','/orderflow/signal','/orderflow/status','/orderflow/footprint','/master/decision','/master/status']);
   if(retired.has(req.path)) return res.status(410).json({success:false,status:'RETIRED',message:'Legacy strategies have been replaced. Use /engine/signals/decision and /engine/signals/status.'});
   next();
 });
@@ -1168,24 +1168,7 @@ app.get("/p78/decision", auth, async (req,res) => {
   });
 });
 
-// One-time reservation endpoint used by the Liquid Chart P78 executor.
-app.post("/p78/consume", auth, async (req,res) => {
-  try {
-    const requestedKey=String(req.body?.signalKey||"");
-    if(!requestedKey) return res.status(400).json({success:false,reservation:{accepted:false,reason:"signalKey is required"}});
-    const x=await p78Scan();
-    if(!x.executable || x.signalKey!==requestedKey) {
-      return res.json({success:true,reservation:{accepted:false,reason:"Signal is no longer executable or signalKey does not match"}});
-    }
-    if(consumedP78Signals.has(requestedKey)) {
-      return res.json({success:true,reservation:{accepted:false,reason:"Signal already consumed",signalKey:requestedKey}});
-    }
-    consumedP78Signals.add(requestedKey);
-    return res.json({success:true,reservation:{accepted:true,signalKey:requestedKey}});
-  } catch(e) {
-    return res.status(500).json({success:false,reservation:{accepted:false,reason:e.message}});
-  }
-});
+// Legacy P78 reservation route is now provided by the current engine below.
 
 app.get("/p78/status", (req,res) => res.json({
   success:true, strategy:"P78", status:"RUNNING", liquidAutoTrade:LIQUID_AUTO_TRADE,
@@ -1221,11 +1204,7 @@ async function scanOrderFlowAndAlert() {
   }
   return result;
 }
-app.get("/orderflow/execution-signal", (req,res) => {
-  if (!orderFlow.authorized(req)) return res.status(401).json({success:false,error:"Unauthorized"});
-  const result=orderFlow.buildExecutionSignal();
-  res.json({...result, telegramEnabled:telegramEnabledByStrategy.orderflow, lot:lotBookOutput().orderflow});
-});
+// Legacy Order Flow execution route is now provided by the current engine below.
 app.get("/orderflow/signal", (req,res) => {
   const signal=orderFlow.calculateSignal();
   orderFlow.state.lastSignal=signal;
@@ -1899,6 +1878,7 @@ function installNewStrategyEngine(hostApp){
   const router=express.Router();
 const PORT=process.env.PORT||10000;
 const TWELVE_DATA_API_KEY=process.env.TWELVE_DATA_API_KEY||'';
+const TIINGO_API_KEY=process.env.TIINGO_API_KEY||'';
 const TELEGRAM_BOT_TOKEN=process.env.TELEGRAM_BOT_TOKEN||'';
 const TELEGRAM_CHAT_ID=process.env.TELEGRAM_CHAT_ID||'';
 const HF_SECRET=process.env.HF_SECRET||'';
@@ -1908,10 +1888,56 @@ const SYMBOL='XAU/USD',OUTPUT_SYMBOL='XAUUSD',LOT_SIZE=0.15;
 const CACHE=new Map(),LIVE_PRICE_CACHE_MS=5000;
 function candleCacheMs(interval){return interval==='1min'?5000:interval==='5min'?10000:interval==='15min'?30000:60000;}
 let liveGoldPriceCache=null,twelveDataCooldownUntil=0,twelveDataLastError=null;
+let tiingoLastError=null,tiingoQuoteCache=null;
+const TIINGO_CANDLE_CACHE=new Map();
+const TIINGO_QUOTE_CACHE_MS=90000,TIINGO_CANDLE_CACHE_MS=60000;
 let marketDataStatus={status:'NOT_CHECKED',source:null,lastCandleTime:null,candleClose:null,livePrice:null,deviation:null,allowedDeviation:null,quoteAgeSeconds:null,checkedAt:null,error:null};
 let lastEngineScan=null,lastEngineError=null;
 const telegramEnabledByStrategy={};
 const sentSignalIds=new Set(),sheetSignalIds=new Set(),attemptedSignalAt=new Map();
+// Liquid Chart hand-off restored for the current 210-model engine.
+// Render publishes confirmed signals; the Liquid Chart client remains responsible for broker orders.
+const liquidPendingSignals=new Map();
+const liquidConsumedSignalIds=new Set();
+const LIQUID_SIGNAL_TTL_MS=90000;
+function pruneLiquidSignals(){
+ const now=Date.now();
+ for(const [id,item] of liquidPendingSignals){if(now-item.queuedAt>LIQUID_SIGNAL_TTL_MS)liquidPendingSignals.delete(id);}
+ while(liquidPendingSignals.size>250)liquidPendingSignals.delete(liquidPendingSignals.keys().next().value);
+}
+function publishLiquidSignals(signals){
+ pruneLiquidSignals();
+ for(const signal of signals||[]){
+  if(!signal?.signalId||!signal.executable||liquidConsumedSignalIds.has(signal.signalId)||liquidPendingSignals.has(signal.signalId))continue;
+  liquidPendingSignals.set(signal.signalId,{signal,queuedAt:Date.now()});
+ }
+}
+function liquidExecutionSignal(){
+ pruneLiquidSignals();
+ const item=[...liquidPendingSignals.values()].sort((a,b)=>b.queuedAt-a.queuedAt)[0]||null;
+ const signal=item?.signal||null;
+ const enabled=LIQUID_AUTO_TRADE;
+ return {success:true,instrument:OUTPUT_SYMBOL,sourceInstrument:SYMBOL,generatedAt:signal?.generatedAt||new Date().toISOString(),signalId:signal?.signalId||null,signal:signal?.direction||"WAIT",direction:signal?.direction||"WAIT",setup:signal?.strategyName||"NONE",strategy:signal?.setupId||null,executable:!!signal,autoTrade:enabled,dryRun:!enabled,lots:LOT_SIZE,lot:LOT_SIZE,currentPrice:signal?.entry??null,levels:signal?{entry:signal.entry,stopLoss:signal.stopLoss,takeProfit:signal.takeProfit}:null,entry:signal?.entry??null,stopLoss:signal?.stopLoss??null,takeProfit:signal?.takeProfit??null,priceSource:"Pinpoint Engine confirmed 1M candle close",candleTime:signal?.candleTime||null,diagnostic:signal||null,executionAllowed:enabled&&!!signal,pendingSignals:liquidPendingSignals.size};
+}
+function reserveLiquidSignal(req,res){
+ const requestedKey=String(req.body?.signalKey||req.body?.signalId||"").trim();
+ if(!requestedKey)return res.status(400).json({success:false,reservation:{accepted:false,reason:"signalKey or signalId is required"}});
+ if(!LIQUID_AUTO_TRADE)return res.json({success:true,reservation:{accepted:false,reason:"LIQUID_AUTO_TRADE is disabled",signalKey:requestedKey}});
+ pruneLiquidSignals();
+ const item=liquidPendingSignals.get(requestedKey);
+ if(!item||liquidConsumedSignalIds.has(requestedKey))return res.json({success:true,reservation:{accepted:false,reason:"Signal is no longer pending or was already consumed",signalKey:requestedKey}});
+ if(Date.now()-item.queuedAt>LIQUID_SIGNAL_TTL_MS){liquidPendingSignals.delete(requestedKey);return res.json({success:true,reservation:{accepted:false,reason:"Signal expired",signalKey:requestedKey}});}
+ liquidPendingSignals.delete(requestedKey);
+ liquidConsumedSignalIds.add(requestedKey);
+ return res.json({success:true,reservation:{accepted:true,signalKey:requestedKey,signal:item.signal,lots:LOT_SIZE}});
+}
+function liquidExecutionAuth(req,res,next){
+ const expected=HF_SECRET||process.env.EXECUTION_SECRET||"";
+ const supplied=String(req.headers["x-hf-secret"]||req.headers["x-execution-secret"]||"");
+ if(expected&&supplied!==expected)return res.status(401).json({success:false,error:"Unauthorized"});
+ next();
+}
+
 const PE10=[
  {id:'PE01_ICT_LIQUIDITY_SWEEP_FVG',name:'PE01 — ICT Liquidity Sweep + FVG'},
  {id:'PE02_ICT_SILVER_BULLET',name:'PE02 — ICT Silver Bullet'},
@@ -1970,7 +1996,17 @@ function isTwelveDataCreditError(error){return /credits were used|current limit|
 function noteTwelveDataError(error){twelveDataLastError=String(error?.message||error||'Twelve Data unavailable');twelveDataCooldownUntil=Date.now()+(isTwelveDataCreditError(error)?86400000:60000);}
 async function getBiquoteLiveGoldPrice(){const r=await fetch('https://biquote.io/api/XAUUSD?allowStale=false',{signal:AbortSignal.timeout(10000)});const j=await r.json();const price=Number(j?.mid),qt=new Date(j?.timestamp||'').getTime(),reported=j?.quoteAgeSeconds===null||j?.quoteAgeSeconds===undefined?NaN:Number(j.quoteAgeSeconds),age=Number.isFinite(reported)?reported:(Date.now()-qt)/1000;if(!r.ok||!Number.isFinite(price)||price<=0||j?.stale===true||!Number.isFinite(qt)||!Number.isFinite(age)||age<0||age>120||String(j?.marketState||'').toLowerCase()==='closed')throw new Error(j?.message||`Biquote live quote invalid/stale (${age}s)`);return{price,checkedAt:Date.now(),source:'Biquote live XAUUSD mid',quoteTime:new Date(qt).toISOString(),quoteAgeSeconds:round(age,1)};}
 async function getTwelveDataLiveGoldPrice(){if(!TWELVE_DATA_API_KEY)throw new Error('TWELVE_DATA_API_KEY not configured');if(Date.now()<twelveDataCooldownUntil)throw new Error('Twelve Data cooldown: '+twelveDataLastError);const r=await fetch(`https://api.twelvedata.com/price?symbol=${encodeURIComponent(SYMBOL)}&apikey=${encodeURIComponent(TWELVE_DATA_API_KEY)}`,{signal:AbortSignal.timeout(10000)});const j=await r.json();const price=Number(j?.price);if(!r.ok||j.status==='error'||!Number.isFinite(price)||price<=0){const e=new Error(j?.message||'Twelve Data live price unavailable');noteTwelveDataError(e);throw e;}return{price,checkedAt:Date.now(),source:'Twelve Data XAU/USD',quoteAgeSeconds:0};}
-async function getLiveGoldPrice(){if(liveGoldPriceCache&&Date.now()-liveGoldPriceCache.checkedAt<LIVE_PRICE_CACHE_MS)return liveGoldPriceCache;try{liveGoldPriceCache=await getBiquoteLiveGoldPrice();}catch(a){try{liveGoldPriceCache=await getTwelveDataLiveGoldPrice();}catch(b){throw new Error(`Live quote unavailable. Biquote: ${a.message}; Twelve Data: ${b.message}`);}}return liveGoldPriceCache;}
+async function getTiingoLiveGoldPrice(){
+ if(!TIINGO_API_KEY)throw new Error('TIINGO_API_KEY not configured');
+ if(tiingoQuoteCache&&Date.now()-tiingoQuoteCache.checkedAt<TIINGO_QUOTE_CACHE_MS)return{...tiingoQuoteCache,quoteAgeSeconds:round((Date.now()-new Date(tiingoQuoteCache.quoteTime).getTime())/1000,1)};
+ const u=`https://api.tiingo.com/tiingo/fx/xauusd/top?token=${encodeURIComponent(TIINGO_API_KEY)}`;
+ const r=await fetch(u,{signal:AbortSignal.timeout(12000)}),j=await r.json();
+ const q=Array.isArray(j)?j[0]:j,price=Number(q?.midPrice),qt=new Date(q?.quoteTimestamp||'').getTime(),age=(Date.now()-qt)/1000;
+ if(!r.ok||!Number.isFinite(price)||price<=0||!Number.isFinite(qt)||!Number.isFinite(age)||age<0||age>120)throw new Error(q?.detail||q?.message||`Tiingo XAUUSD quote invalid/stale (${age}s)`);
+ tiingoQuoteCache={price,checkedAt:Date.now(),source:'Tiingo FX Interbank XAUUSD mid',quoteTime:new Date(qt).toISOString(),quoteAgeSeconds:round(age,1)};
+ return tiingoQuoteCache;
+}
+async function getLiveGoldPrice(){if(liveGoldPriceCache&&Date.now()-liveGoldPriceCache.checkedAt<LIVE_PRICE_CACHE_MS)return liveGoldPriceCache;let biError,tdError;try{liveGoldPriceCache=await getBiquoteLiveGoldPrice();return liveGoldPriceCache;}catch(e){biError=e;}try{liveGoldPriceCache=await getTwelveDataLiveGoldPrice();return liveGoldPriceCache;}catch(e){tdError=e;}try{liveGoldPriceCache=await getTiingoLiveGoldPrice();return liveGoldPriceCache;}catch(e){tiingoLastError=e.message;throw new Error(`Live quote unavailable. Biquote: ${biError?.message}; Twelve Data: ${tdError?.message}; Tiingo: ${e.message}`);}}
 async function validateCandleFeed(candles,interval,source){const minimum=interval==='1h'?30:interval==='15min'||interval==='1min'?50:interval==='5min'?80:100;if(!Array.isArray(candles)||candles.length<minimum)throw new Error(`Insufficient ${interval} candles from ${source}: received ${Array.isArray(candles)?candles.length:0}, required ${minimum}`);const newest=last(candles),start=new Date(newest.time).getTime(),dur=intervalDurationMs(interval),closeTime=start+dur,now=Date.now();const maxStale=interval==='1min'?90000:dur*2+120000;if(!Number.isFinite(start)||closeTime>now+60000||now-closeTime>maxStale)throw new Error(`${source}: stale/invalid ${interval} candles; latest ${newest.time}`);if(interval==='5min'){const live=await getLiveGoldPrice(),dev=Math.abs(newest.close-live.price),allowed=Math.max(10,live.price*.0035);marketDataStatus={status:dev<=allowed?'VALID':'REJECTED',source,livePriceSource:live.source,lastCandleTime:newest.time,candleClose:newest.close,livePrice:live.price,deviation:round(dev,2),allowedDeviation:round(allowed,2),quoteAgeSeconds:live.quoteAgeSeconds,checkedAt:new Date().toISOString(),error:null};if(dev>allowed)throw new Error(`5M/live quote deviation ${dev.toFixed(2)} exceeds ${allowed.toFixed(2)}; signals blocked`);}return candles;}
 async function getCandles(interval,outputsize=150){
  const key=`${interval}-${outputsize}`,cached=CACHE.get(key),ttl=candleCacheMs(interval);if(cached&&Date.now()-cached.t<ttl)return cached.d;
@@ -1978,8 +2014,29 @@ async function getCandles(interval,outputsize=150){
  let biError=null;
  // Biquote is tried first to avoid exhausting the user's Twelve Data daily credits.
  try{const u=`https://biquote.io/api/XAUUSD/ohlc?interval=${bi}&limit=${requested}&from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`;const r=await fetch(u,{signal:AbortSignal.timeout(15000)}),j=await r.json();if(!r.ok||!Array.isArray(j.bars))throw new Error(j.message||`Biquote ${interval} OHLC unavailable`);const d=j.bars.filter(x=>!x.isOpen).map(x=>({time:x.openTime,open:num(x.open),high:num(x.high),low:num(x.low),close:num(x.close),volume:num(x.volume)||num(x.tickVolume)})).filter(x=>x.time&&[x.open,x.high,x.low,x.close].every(Number.isFinite)).sort((a,b)=>new Date(a.time)-new Date(b.time)).slice(-requested);await validateCandleFeed(d,interval,'Biquote');CACHE.set(key,{t:Date.now(),d});return d;}catch(e){biError=e;}
- if(TWELVE_DATA_API_KEY&&Date.now()>=twelveDataCooldownUntil){try{const twelveOutputsize=Math.min(outputsize+15,5000);const u=`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(SYMBOL)}&interval=${encodeURIComponent(interval)}&outputsize=${twelveOutputsize}&apikey=${encodeURIComponent(TWELVE_DATA_API_KEY)}&format=JSON`;const r=await fetch(u,{signal:AbortSignal.timeout(15000)}),j=await r.json();if(!r.ok||j.status==='error'||!j.values)throw new Error(j.message||'Twelve Data time_series failed');const d=normalize(j.values).filter(c=>new Date(c.time).getTime()+dur<=Date.now());await validateCandleFeed(d,interval,'Twelve Data');CACHE.set(key,{t:Date.now(),d});return d;}catch(e){noteTwelveDataError(e);}}
- const tdError=TWELVE_DATA_API_KEY?(twelveDataLastError||'Twelve Data unavailable'):'TWELVE_DATA_API_KEY not configured';marketDataStatus={...marketDataStatus,status:'BLOCKED',checkedAt:new Date().toISOString(),error:`Biquote: ${biError?.message}; Twelve Data: ${tdError}`};throw new Error(`Candle feed validation failed. Biquote: ${biError?.message}; Twelve Data: ${tdError}`);
+ let tdError=null;
+ if(TWELVE_DATA_API_KEY&&Date.now()>=twelveDataCooldownUntil){try{const twelveOutputsize=Math.min(outputsize+15,5000);const u=`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(SYMBOL)}&interval=${encodeURIComponent(interval)}&outputsize=${twelveOutputsize}&apikey=${encodeURIComponent(TWELVE_DATA_API_KEY)}&format=JSON`;const r=await fetch(u,{signal:AbortSignal.timeout(15000)}),j=await r.json();if(!r.ok||j.status==='error'||!j.values)throw new Error(j.message||'Twelve Data time_series failed');const d=normalize(j.values).filter(c=>new Date(c.time).getTime()+dur<=Date.now());await validateCandleFeed(d,interval,'Twelve Data');CACHE.set(key,{t:Date.now(),d});return d;}catch(e){noteTwelveDataError(e);tdError=e.message;}}else{tdError=TWELVE_DATA_API_KEY?(twelveDataLastError||'Twelve Data cooldown'):'TWELVE_DATA_API_KEY not configured';}
+ let tiingoError=null;
+ const requiredMinimum=interval==='1h'?30:interval==='15min'||interval==='1min'?50:interval==='5min'?80:100;
+ if(TIINGO_API_KEY){
+  const tc=TIINGO_CANDLE_CACHE.get(interval);
+  if(tc&&Date.now()-tc.t<TIINGO_CANDLE_CACHE_MS&&tc.d.length>=requiredMinimum){
+   try{await validateCandleFeed(tc.d,interval,'Tiingo');CACHE.set(key,{t:Date.now(),d:tc.d});return tc.d.slice(-outputsize);}catch(e){tiingoError=e.message;}
+  }
+  try{
+   const tiingoFreq={'1min':'1min','5min':'5min','15min':'15min','1h':'1hour'}[interval];
+   if(!tiingoFreq)throw new Error(`Tiingo does not support requested interval ${interval}`);
+   const count=Math.min(Math.max(outputsize+20,requiredMinimum+20),1000),startDate=new Date(Date.now()-count*dur).toISOString().slice(0,10);
+   const u=`https://api.tiingo.com/tiingo/fx/xauusd/prices?startDate=${encodeURIComponent(startDate)}&resampleFreq=${tiingoFreq}&token=${encodeURIComponent(TIINGO_API_KEY)}`;
+   const r=await fetch(u,{signal:AbortSignal.timeout(20000)}),j=await r.json();
+   if(!r.ok||!Array.isArray(j))throw new Error(j?.detail||j?.message||`Tiingo FX candles HTTP ${r.status}`);
+   const d=j.map(x=>({time:x.date,open:num(x.open),high:num(x.high),low:num(x.low),close:num(x.close),volume:num(x.volume)||0})).filter(x=>x.time&&[x.open,x.high,x.low,x.close].every(Number.isFinite)).sort((a,b)=>new Date(a.time)-new Date(b.time)).filter(c=>new Date(c.time).getTime()+dur<=Date.now()).slice(-count);
+   await validateCandleFeed(d,interval,'Tiingo');TIINGO_CANDLE_CACHE.set(interval,{t:Date.now(),d});CACHE.set(key,{t:Date.now(),d});return d.slice(-outputsize);
+  }catch(e){tiingoError=e.message;tiingoLastError=e.message;}
+ }else{tiingoError='TIINGO_API_KEY not configured';}
+ const tdMessage=tdError||twelveDataLastError||'Twelve Data unavailable';
+ marketDataStatus={...marketDataStatus,status:'BLOCKED',checkedAt:new Date().toISOString(),error:`Biquote: ${biError?.message}; Twelve Data: ${tdMessage}; Tiingo: ${tiingoError}`};
+ throw new Error(`Candle feed validation failed. Biquote: ${biError?.message}; Twelve Data: ${tdMessage}; Tiingo: ${tiingoError}`);
 }
 async function getExternalCandles(symbol,interval='1min',outputsize=150){
  const biSymbol=String(symbol).replace('/','').toUpperCase(),biInterval={'1min':'1m','5min':'5m','15min':'15m','1h':'1h'}[interval];
@@ -2144,7 +2201,7 @@ async function scanPatternLibrary(bias,one,five){
  }
  return out;
 }
-async function scanEngine(){const [biasData,one,five]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60),getCandles('5min',150)]);if(one.length<50)throw new Error(`Insufficient 1M entry candles: received ${one.length}, required 50`);const bias=biasData.bias;let pe=scanPE10Core(one,bias,five),library=[];const smt=await scanSMT(one,bias);pe.push(...smt);library=await scanPatternLibrary(bias,one,five);const all=[...pe,...library],dedup=new Set(),signals=[];for(const s of all){const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,oneMinuteCandle:last(one).time,signalCount:signals.length,signals};lastEngineError=null;for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
+async function scanEngine(){const [biasData,one,five]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60),getCandles('5min',150)]);if(one.length<50)throw new Error(`Insufficient 1M entry candles: received ${one.length}, required 50`);const bias=biasData.bias;let pe=scanPE10Core(one,bias,five),library=[];const smt=await scanSMT(one,bias);pe.push(...smt);library=await scanPatternLibrary(bias,one,five);const all=[...pe,...library],dedup=new Set(),signals=[];for(const s of all){const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,oneMinuteCandle:last(one).time,signalCount:signals.length,signals};lastEngineError=null;publishLiquidSignals(signals);for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
 let scanBusy=false;async function periodicScan(){if(scanBusy)return;scanBusy=true;try{const r=await scanEngine();console.log('Pinpoint Engine scan:',r.signalCount,'signals; bias:',r.bias);}catch(e){lastEngineError=e.message;console.error('Pinpoint Engine scan error:',e.message);}finally{scanBusy=false;}}
 
 async function getDailyClosedTrades(dateKey=istDateKey()){if(GOOGLE_SHEETS_WEBHOOK_URL&&GOOGLE_SHEETS_READ_KEY){try{const u=new URL(GOOGLE_SHEETS_WEBHOOK_URL);u.searchParams.set('action','report');u.searchParams.set('date',dateKey);u.searchParams.set('key',GOOGLE_SHEETS_READ_KEY);const r=await fetch(u.toString(),{signal:AbortSignal.timeout(15000)}),j=await r.json();if(r.ok&&j.success===true&&Array.isArray(j.trades))return j.trades;}catch(e){console.error('Google Sheets daily read error:',e.message);}}return closedTrades.filter(x=>x.dateIST===dateKey);}
@@ -2163,6 +2220,12 @@ router.get('/',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry 
 router.get('/market/price',async(req,res)=>{try{const live=await getLiveGoldPrice(),c=await getCandles('5min',150);res.json({success:true,instrument:OUTPUT_SYMBOL,livePrice:live.price,priceSource:live.source,lastClosed5MCandle:{time:last(c).time,close:last(c).close},validation:marketDataStatus});}catch(e){res.status(503).json({success:false,error:e.message,validation:marketDataStatus});}});
 router.get('/signals/decision',auth,async(req,res)=>{try{res.json(await scanEngine());}catch(e){res.status(503).json({success:false,error:e.message,bias:'NEUTRAL',signals:[]});}});
 router.get('/signals/status',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',lastScan:lastEngineScan,lastError:lastEngineError,lotSize:LOT_SIZE,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',telegramEnabled:telegramEnabledByStrategy}));
+// Current Liquid Chart execution endpoints, plus legacy path aliases.
+router.get('/liquid/execution-signal',liquidExecutionAuth,(req,res)=>res.json(liquidExecutionSignal()));
+router.post('/liquid/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal(req,res));
+router.get('/liquid/status',liquidExecutionAuth,(req,res)=>res.json({success:true,autoTrade:LIQUID_AUTO_TRADE,pendingSignals:liquidPendingSignals.size,consumedSignals:liquidConsumedSignalIds.size,lotSize:LOT_SIZE,signalEndpoint:'/engine/liquid/execution-signal',consumeEndpoint:'/engine/liquid/consume'}));
+hostApp.get('/orderflow/execution-signal',liquidExecutionAuth,(req,res)=>res.json(liquidExecutionSignal()));
+hostApp.post('/p78/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal(req,res));
 router.get('/strategies',(req,res)=>res.json({success:true,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,totalModels:STRATEGY_LIBRARY.length+PE10.length,pe10:PE10,strategies:STRATEGY_LIBRARY.map(({id,name,family,params})=>({id,name,family,params})),lotSize:LOT_SIZE}));
 router.post('/telegram/:strategy',auth,(req,res)=>{const key=String(req.params.strategy||'').toUpperCase();if(!Object.prototype.hasOwnProperty.call(telegramEnabledByStrategy,key))return res.status(404).json({success:false,error:'Unknown strategy ID'});telegramEnabledByStrategy[key]=!!req.body?.enabled;res.json({success:true,strategy:key,telegramEnabled:telegramEnabledByStrategy[key]});});
 router.get('/telegram/status',(req,res)=>res.json({success:true,configured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),strategies:telegramEnabledByStrategy}));
