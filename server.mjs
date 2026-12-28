@@ -1979,6 +1979,25 @@ for(const model of STRATEGY_LIBRARY)telegramEnabledByStrategy[model.id]=true;
 for(const model of PE10)telegramEnabledByStrategy[model.id]=true;
 for(const id of STRATEGY_IDS)telegramEnabledByStrategy[id]=true;
 for(const p of PE10)telegramEnabledByStrategy[p.id]=true;
+const VIP15=[
+ {id:'VIP_01_LIQUIDITY_SWEEP_REVERSAL',name:'VIP 01 — Liquidity Sweep Reversal'},
+ {id:'VIP_02_BOS_RETEST',name:'VIP 02 — Break of Structure Retest'},
+ {id:'VIP_03_CHOCH_REVERSAL',name:'VIP 03 — CHoCH Reversal'},
+ {id:'VIP_04_ORDER_BLOCK_REJECTION',name:'VIP 04 — Order Block Rejection'},
+ {id:'VIP_05_FAIR_VALUE_GAP_RETRACE',name:'VIP 05 — Fair Value Gap Retrace'},
+ {id:'VIP_06_GOLD_SILVER_SMT',name:'VIP 06 — Gold Silver SMT Confirmation'},
+ {id:'VIP_07_BREAKOUT_RETEST',name:'VIP 07 — Breakout Retest'},
+ {id:'VIP_08_TREND_PULLBACK',name:'VIP 08 — Trend Pullback'},
+ {id:'VIP_09_SUPPLY_DEMAND_REJECTION',name:'VIP 09 — Supply Demand Rejection'},
+ {id:'VIP_10_EQUAL_HIGH_LOW_SWEEP',name:'VIP 10 — Equal High Low Sweep'},
+ {id:'VIP_11_VWAP_RECLAIM',name:'VIP 11 — VWAP Reclaim'},
+ {id:'VIP_12_SESSION_HIGH_LOW_SWEEP',name:'VIP 12 — Session High Low Sweep'},
+ {id:'VIP_13_DISPLACEMENT_FOLLOW_THROUGH',name:'VIP 13 — Displacement Follow Through'},
+ {id:'VIP_14_PREMIUM_DISCOUNT_REVERSAL',name:'VIP 14 — Premium Discount Reversal'},
+ {id:'VIP_15_MULTI_TIMEFRAME_CONFLUENCE',name:'VIP 15 — Multi Timeframe Confluence'}
+];
+for(const model of VIP15)telegramEnabledByStrategy[model.id]=true;
+let vipSilverCache={at:0,data:[]};
 
 function num(v,d=null){const n=Number(v);return Number.isFinite(n)?n:d;}
 function round(v,d=3){return Number.isFinite(v)?Math.round(v*10**d)/10**d:null;}
@@ -2055,7 +2074,8 @@ async function addClosedTrade(body={}){const tradeId=String(body.tradeId||'').tr
 
 function analyzeTrend(c){if(c.length<30)return{bias:'NEUTRAL',reason:'not enough candles'};const closes=c.map(x=>x.close),e20=last(emaSeries(closes,20)),e50=last(emaSeries(closes,50)),x=last(c);if(e20>e50&&x.close>e20)return{bias:'BUY',ema20:round(e20),ema50:round(e50),close:round(x.close)};if(e20<e50&&x.close<e20)return{bias:'SELL',ema20:round(e20),ema50:round(e50),close:round(x.close)};return{bias:'NEUTRAL',ema20:round(e20),ema50:round(e50),close:round(x.close)};}
 async function getHigherTimeframeBias(){const [h1r,m15r]=await Promise.allSettled([getCandles('1h',30),getCandles('15min',60)]);const h1=h1r.status==='fulfilled'?h1r.value:[],m15=m15r.status==='fulfilled'?m15r.value:[],a=analyzeTrend(h1),b=analyzeTrend(m15);return{bias:a.bias===b.bias?a.bias:'NEUTRAL',h1:a,m15:b,historyBars:{h1:h1.length,m15:m15.length},dataErrors:{h1:h1r.status==='rejected'?h1r.reason?.message:null,m15:m15r.status==='rejected'?m15r.reason?.message:null},historyPolicy:'Requests: H1 30 and M15 60 closed candles; partial valid history is allowed; unavailable timeframe falls back to NEUTRAL.'};}
-function resolveTarget(side,entry,sl,candles,rrFallback=2){const risk=Math.abs(entry-sl);if(!risk)return{tp:null,rr:null,targetType:'INVALID_RISK'};const piv=mPivots(candles.slice(0,-1),3,3),targets=side==='BUY'?piv.highs.map(x=>x.p).filter(x=>x>entry).sort((a,b)=>a-b):piv.lows.map(x=>x.p).filter(x=>x<entry).sort((a,b)=>b-a);const nearest=targets.length?targets[0]:null;if(nearest!==null&&Math.abs(nearest-entry)<risk*1.5)return{tp:null,rr:null,targetType:'BLOCKED_BY_NEAR_LIQUIDITY',liquidityTarget:round(nearest)};let tp=side==='BUY'?entry+risk*rrFallback:entry-risk*rrFallback,type='RR_FALLBACK';if(nearest!==null){const cap=side==='BUY'?entry+risk*10:entry-risk*10;tp=side==='BUY'?Math.min(nearest,cap):Math.max(nearest,cap);type='LIQUIDITY_TARGET';}return{tp:round(tp),rr:round(Math.abs(tp-entry)/risk,2),targetType:type,liquidityTarget:nearest===null?null:round(nearest)};}
+function resolveTarget(side,entry,sl,candles,rrFallback=2){const risk=Math.abs(entry-sl);if(!Number.isFinite(risk)||risk<=0)return{tp:null,rr:null,targetType:'INVALID_RISK'};const piv=mPivots(candles.slice(0,-1),3,3),targets=side==='BUY'?piv.highs.map(x=>x.p).filter(x=>x>entry).sort((a,b)=>a-b):piv.lows.map(x=>x.p).filter(x=>x<entry).sort((a,b)=>b-a);const nearest=targets.length?targets[0]:null;if(nearest===null)return{tp:null,rr:null,targetType:'NO_CONFIRMED_LIQUIDITY_TARGET'};const rawRR=Math.abs(nearest-entry)/risk;if(!Number.isFinite(rawRR)||rawRR<2)return{tp:null,rr:round(rawRR,2),targetType:'INSUFFICIENT_2R_SPACE',liquidityTarget:round(nearest)};return{tp:round(nearest),rr:round(rawRR,2),targetType:'CONFIRMED_LIQUIDITY_TARGET_RR_2_PLUS',liquidityTarget:round(nearest)};}
+function resolveVIPTarget(side,entry,sl,candles){const t=resolveTarget(side,entry,sl,candles,2);if(!t?.tp||!Number.isFinite(t.rr)||t.rr<2)return null;return t;}
 function makePELevels(side,entry,extreme,candles,rrFallback=2){const atr=mAtrLast(candles);if(!Number.isFinite(atr)||atr<=0)return null;const buffer=Math.max(atr*.15,.15);const sl=side==='BUY'?extreme-buffer:extreme+buffer;const risk=Math.abs(entry-sl);if(!Number.isFinite(risk)||risk<Math.max(atr*.2,.15)||risk>atr*5)return null;const target=resolveTarget(side,entry,sl,candles,rrFallback);if(!target.tp||target.rr<1.5)return null;return{entry:round(entry),stopLoss:round(sl),takeProfit:target.tp,rr:target.rr,risk:round(risk),targetType:target.targetType};}
 function newYorkParts(date){const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23',weekday:'short'}).formatToParts(date);return Object.fromEntries(p.map(x=>[x.type,x.value]));}
 function inSilverBulletWindow(date){const p=newYorkParts(date),m=Number(p.hour)*60+Number(p.minute);return(m>=180&&m<240)||(m>=600&&m<660)||(m>=840&&m<900);}
@@ -2200,7 +2220,89 @@ async function scanPatternLibrary(bias,one,five){
  }
  return out;
 }
-async function scanEngine(){const [biasData,onerm,fiverm]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message})),getCandles('5min',150).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message}))]);const one=onerm.data,five=fiverm.data,bias=biasData.bias;if(fiverm.error&&/stale\/invalid|deviation|Live quote unavailable|quote invalid\/stale|market closed|price mismatch/i.test(fiverm.error))throw new Error('5M market-data safety check failed; signal scan blocked: '+fiverm.error);let pe=one.length>=31?scanPE10Core(one,bias,five):[],library=[];if(one.length>=50)pe.push(...await scanSMT(one,bias));library=await scanPatternLibrary(bias,one,five);const all=[...pe,...library],dedup=new Set(),signals=[];for(const s of all){const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,dataAvailability:{oneMinute:one.length,fiveMinute:five.length,hourly:biasData.historyBars.h1,fifteenMinute:biasData.historyBars.m15,oneMinuteError:onerm.error,fiveMinuteError:fiverm.error},signalCount:signals.length,signals};lastEngineError=null;publishLiquidSignals(signals);for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
+// VIP 15: independent institutional-style setup models. Each requires a completed
+// 5M setup candle AND a later completed 1M directional confirmation candle.
+// Stops are beyond the structural invalidation point with a volatility buffer. No artificial minimum stop distance is imposed; every published trade must have a confirmed target of at least 2R, with no upper RR cap.
+async function scanVIP15(biasData,one,five){
+ if(!Array.isArray(one)||one.length<20||!Array.isArray(five)||five.length<55)return[];
+ const x=last(five),hist=five.slice(0,-1),entryCandle=last(one),atr5=mAtrLast(five),atr1=mAtrLast(one);
+ if(!x||!entryCandle||!Number.isFinite(atr5)||atr5<=0||!Number.isFinite(atr1)||atr1<=0)return[];
+ const setupTime=new Date(x.time).getTime(),entryTime=new Date(entryCandle.time).getTime();
+ // Avoid using a 1M candle that closed before the 5M setup candle was complete.
+ if(!Number.isFinite(setupTime)||!Number.isFinite(entryTime)||entryTime<setupTime+4*60000)return[];
+ const prior=hist.slice(-30),hi20=mMax(hist.slice(-20).map(z=>z.high)),lo20=mMin(hist.slice(-20).map(z=>z.low));
+ const piv=mPivots(hist,2,2),ph=last(piv.highs),pl=last(piv.lows),ema20=mEmaLast(five,20),ema50=mEmaLast(five,50);
+ const h1=biasData?.h1?.bias||'NEUTRAL',m15=biasData?.m15?.bias||'NEUTRAL',bias=biasData?.bias||'NEUTRAL';
+ const bull=mBull(x),bear=mBear(x),range=mRange(x),body=mBody(x),fvg=latestFVG(five),out=[];
+ const bullConfirm=mBull(entryCandle)&&entryCandle.close>x.close&&entryCandle.close>entryCandle.open+(mRange(entryCandle)*.15);
+ const bearConfirm=mBear(entryCandle)&&entryCandle.close<x.close&&entryCandle.close<entryCandle.open-(mRange(entryCandle)*.15);
+ const add=(id,side,extreme,reason,rr=2)=>{
+  if((side==='BUY'&&!bullConfirm)||(side==='SELL'&&!bearConfirm))return;
+  if(!Number.isFinite(extreme))return;
+  const buffer=Math.max(atr5*.35,atr1*.5,.20);
+  const sl=side==='BUY'?extreme-buffer:extreme+buffer,entry=entryCandle.close,risk=Math.abs(entry-sl);
+  // Avoid both fragile micro-stops and excessively wide stops; invalid setups are WAIT.
+  if(!Number.isFinite(risk)||risk<=0||risk>atr5*3.5)return;
+  const target=resolveVIPTarget(side,entry,sl,five);
+  if(!target?.tp||!Number.isFinite(target.rr)||target.rr<2)return;
+  const meta=VIP15.find(z=>z.id===id);
+  out.push({setupId:id,strategyName:meta?.name||id,group:'VIP 15 INSTITUTIONAL SETUPS',direction:side,entry:round(entry),stopLoss:round(sl),takeProfit:target.tp,rr:target.rr,risk:round(risk),targetType:target.targetType,entryTimeframe:'1M',setupTimeframe:'5M',candleTime:entryCandle.time,reason:reason+' | completed 5M setup + later 1M follow-through confirmation | structural SL + ATR buffer'});
+ };
+ // VIP 01 — sweep of external liquidity, reclaim, and reversal confirmation.
+ if(x.low<lo20&&x.close>lo20&&bull&&mLower(x)>=body*.65)add('VIP_01_LIQUIDITY_SWEEP_REVERSAL','BUY',Math.min(x.low,lo20),'Prior 20-bar sell-side liquidity swept and reclaimed with rejection wick');
+ if(x.high>hi20&&x.close<hi20&&bear&&mUpper(x)>=body*.65)add('VIP_01_LIQUIDITY_SWEEP_REVERSAL','SELL',Math.max(x.high,hi20),'Prior 20-bar buy-side liquidity swept and rejected with upper wick');
+ // VIP 02 — confirmed structure break followed by a boundary retest.
+ if(ph&&hist.length-ph.i>=2&&x.close>ph.p&&x.low<=ph.p+atr5*.20&&x.close>ph.p&&bull&&bias!=='SELL')add('VIP_02_BOS_RETEST','BUY',Math.min(x.low,ph.p-atr5*.05),'Confirmed swing-high BOS, retest held above broken resistance');
+ if(pl&&hist.length-pl.i>=2&&x.close<pl.p&&x.high>=pl.p-atr5*.20&&x.close<pl.p&&bear&&bias!=='BUY')add('VIP_02_BOS_RETEST','SELL',Math.max(x.high,pl.p+atr5*.05),'Confirmed swing-low BOS, retest rejected below broken support');
+ // VIP 03 — change of character after an opposing local move.
+ const priorTrendUp=ema20>ema50,priorTrendDown=ema20<ema50;
+ if(ph&&priorTrendDown&&x.close>ph.p&&bull&&body>=atr5*.45)add('VIP_03_CHOCH_REVERSAL','BUY',Math.min(x.low,pl?.p??x.low),'Bullish CHoCH breaks confirmed swing high after bearish EMA structure');
+ if(pl&&priorTrendUp&&x.close<pl.p&&bear&&body>=atr5*.45)add('VIP_03_CHOCH_REVERSAL','SELL',Math.max(x.high,ph?.p??x.high),'Bearish CHoCH breaks confirmed swing low after bullish EMA structure');
+ // VIP 04 — last opposing candle block retest and rejection.
+ const obBuy=findOppositeBlock(hist,'BUY',16),obSell=findOppositeBlock(hist,'SELL',16);
+ if(obBuy&&x.low<=obBuy.high+atr5*.15&&x.close>obBuy.high&&bull)add('VIP_04_ORDER_BLOCK_REJECTION','BUY',Math.min(x.low,obBuy.extreme),'Demand-side last bearish order block retested and reclaimed');
+ if(obSell&&x.high>=obSell.low-atr5*.15&&x.close<obSell.low&&bear)add('VIP_04_ORDER_BLOCK_REJECTION','SELL',Math.max(x.high,obSell.extreme),'Supply-side last bullish order block retested and rejected');
+ // VIP 05 — fresh FVG zone retrace with close back in intended direction.
+ if(fvg?.side==='BUY'&&x.low<=fvg.high&&x.close>fvg.high&&bull)add('VIP_05_FAIR_VALUE_GAP_RETRACE','BUY',Math.min(x.low,fvg.low),'Bullish FVG retrace held and closed back above imbalance');
+ if(fvg?.side==='SELL'&&x.high>=fvg.low&&x.close<fvg.low&&bear)add('VIP_05_FAIR_VALUE_GAP_RETRACE','SELL',Math.max(x.high,fvg.high),'Bearish FVG retrace rejected and closed back below imbalance');
+ // VIP 06 — Gold must make a fresh extreme while Silver fails to confirm; then price confirms.
+ try{if(Date.now()-vipSilverCache.at>60000||!vipSilverCache.data.length){vipSilverCache={at:Date.now(),data:await getExternalCandles('XAG/USD','5min',90)};}const silver=vipSilverCache.data,map=new Map(silver.map(z=>[new Date(z.time).getTime(),z])),pairs=five.map(g=>({g,s:map.get(new Date(g.time).getTime())})).filter(z=>z.s);if(pairs.length>=25){const q=pairs.slice(-21,-1),cur=last(pairs),glo=mMin(q.map(z=>z.g.low)),slo=mMin(q.map(z=>z.s.low)),ghi=mMax(q.map(z=>z.g.high)),shi=mMax(q.map(z=>z.s.high));if(cur.g.low<glo&&cur.s.low>=slo&&bull)add('VIP_06_GOLD_SILVER_SMT','BUY',x.low,'Gold swept a lower low while Silver held its low (bullish SMT)');if(cur.g.high>ghi&&cur.s.high<=shi&&bear)add('VIP_06_GOLD_SILVER_SMT','SELL',x.high,'Gold swept a higher high while Silver failed to confirm (bearish SMT)');}}catch{}
+ // VIP 07 — breakout beyond a 20-bar boundary, then boundary retest.
+ if(x.high>hi20&&x.low<=hi20+atr5*.18&&x.close>hi20&&bull&&bias!=='SELL')add('VIP_07_BREAKOUT_RETEST','BUY',Math.min(x.low,hi20-atr5*.05),'20-bar range breakout retested and held as support');
+ if(x.low<lo20&&x.high>=lo20-atr5*.18&&x.close<lo20&&bear&&bias!=='BUY')add('VIP_07_BREAKOUT_RETEST','SELL',Math.max(x.high,lo20+atr5*.05),'20-bar range breakdown retested and held as resistance');
+ // VIP 08 — EMA trend pullback, not an extended candle chase.
+ if(ema20>ema50&&x.low<=ema20+atr5*.15&&x.close>ema20&&bull&&body<=atr5*1.5&&bias!=='SELL')add('VIP_08_TREND_PULLBACK','BUY',x.low,'Bull trend pullback to EMA20 reclaimed without an overextended setup candle');
+ if(ema20<ema50&&x.high>=ema20-atr5*.15&&x.close<ema20&&bear&&body<=atr5*1.5&&bias!=='BUY')add('VIP_08_TREND_PULLBACK','SELL',x.high,'Bear trend pullback to EMA20 rejected without an overextended setup candle');
+ // VIP 09 — rejection at established 30-bar supply/demand edge.
+ const edge=hist.slice(-30),supply=mMax(edge.map(z=>z.high)),demand=mMin(edge.map(z=>z.low));
+ if(x.low<=demand+atr5*.12&&x.close>demand+atr5*.20&&bull&&mLower(x)>body)add('VIP_09_SUPPLY_DEMAND_REJECTION','BUY',x.low,'Demand zone tested and rejected with lower-wick dominance');
+ if(x.high>=supply-atr5*.12&&x.close<supply-atr5*.20&&bear&&mUpper(x)>body)add('VIP_09_SUPPLY_DEMAND_REJECTION','SELL',x.high,'Supply zone tested and rejected with upper-wick dominance');
+ // VIP 10 — equal highs/lows raid (tolerance tied to volatility) and reclaim.
+ const eqTol=Math.max(atr5*.12,.10),recentEq=hist.slice(-25),equalHighs=recentEq.filter(z=>Math.abs(z.high-hi20)<=eqTol).length,equalLows=recentEq.filter(z=>Math.abs(z.low-lo20)<=eqTol).length;
+ if(equalLows>=2&&x.low<lo20&&x.close>lo20&&bull)add('VIP_10_EQUAL_HIGH_LOW_SWEEP','BUY',x.low,'Clustered equal lows swept and reclaimed (sell-side liquidity)');
+ if(equalHighs>=2&&x.high>hi20&&x.close<hi20&&bear)add('VIP_10_EQUAL_HIGH_LOW_SWEEP','SELL',x.high,'Clustered equal highs swept and rejected (buy-side liquidity)');
+ // VIP 11 — rolling VWAP reclaim/rejection with trend and close confirmation.
+ const vwap=rollingVwap(hist,24);
+ if(vwap!==null&&hist.at(-1).close<=vwap&&x.close>vwap&&bull&&ema20>=ema50)add('VIP_11_VWAP_RECLAIM','BUY',Math.min(x.low,vwap-atr5*.1),'Price reclaimed rolling VWAP in aligned bullish EMA structure');
+ if(vwap!==null&&hist.at(-1).close>=vwap&&x.close<vwap&&bear&&ema20<=ema50)add('VIP_11_VWAP_RECLAIM','SELL',Math.max(x.high,vwap+atr5*.1),'Price lost rolling VWAP in aligned bearish EMA structure');
+ // VIP 12 — Asia session high/low raid and reclaim (UTC session proxy).
+ const asia=hist.filter(z=>utcHour(z.time)>=0&&utcHour(z.time)<6);
+ if(asia.length>=12){const ah=mMax(asia.map(z=>z.high)),al=mMin(asia.map(z=>z.low)),h=utcHour(x.time);if(h>=7&&h<=17&&x.low<al&&x.close>al&&bull)add('VIP_12_SESSION_HIGH_LOW_SWEEP','BUY',x.low,'Active-session sweep of Asia low followed by reclaim');if(h>=7&&h<=17&&x.high>ah&&x.close<ah&&bear)add('VIP_12_SESSION_HIGH_LOW_SWEEP','SELL',x.high,'Active-session sweep of Asia high followed by rejection');}
+ // VIP 13 — true displacement candle with range expansion and follow-through.
+ const prevAtr=mAtrLast(hist);
+ if(prevAtr&&body>=atr5*.9&&range>=prevAtr*1.25&&bull&&x.close>=x.low+range*.78&&bias!=='SELL')add('VIP_13_DISPLACEMENT_FOLLOW_THROUGH','BUY',x.low,'Bullish displacement: body expansion, strong close near high, follow-through required');
+ if(prevAtr&&body>=atr5*.9&&range>=prevAtr*1.25&&bear&&x.close<=x.high-range*.78&&bias!=='BUY')add('VIP_13_DISPLACEMENT_FOLLOW_THROUGH','SELL',x.high,'Bearish displacement: body expansion, strong close near low, follow-through required');
+ // VIP 14 — premium/discount half of a confirmed 50-bar dealing range.
+ const dealing=hist.slice(-50),dh=mMax(dealing.map(z=>z.high)),dl=mMin(dealing.map(z=>z.low)),mid=(dh+dl)/2;
+ if(x.low<=dl+(dh-dl)*.35&&x.close>mid&&bull&&mLower(x)>body*.5)add('VIP_14_PREMIUM_DISCOUNT_REVERSAL','BUY',x.low,'Discount-side sweep/reclaim with bullish close through dealing-range equilibrium');
+ if(x.high>=dh-(dh-dl)*.35&&x.close<mid&&bear&&mUpper(x)>body*.5)add('VIP_14_PREMIUM_DISCOUNT_REVERSAL','SELL',x.high,'Premium-side sweep/rejection with bearish close through dealing-range equilibrium');
+ // VIP 15 — strict H1 + M15 + 5M alignment, then 1M continuation close.
+ if(h1==='BUY'&&m15==='BUY'&&bias==='BUY'&&ema20>ema50&&x.close>ema20&&bull&&body>=atr5*.35)add('VIP_15_MULTI_TIMEFRAME_CONFLUENCE','BUY',Math.min(x.low,ema20-atr5*.1),'H1, M15 and 5M bullish alignment with pullback/continuation structure');
+ if(h1==='SELL'&&m15==='SELL'&&bias==='SELL'&&ema20<ema50&&x.close<ema20&&bear&&body>=atr5*.35)add('VIP_15_MULTI_TIMEFRAME_CONFLUENCE','SELL',Math.max(x.high,ema20+atr5*.1),'H1, M15 and 5M bearish alignment with pullback/continuation structure');
+ return out;
+}
+
+async function scanEngine(){const [biasData,onerm,fiverm]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message})),getCandles('5min',150).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message}))]);const one=onerm.data,five=fiverm.data,bias=biasData.bias;if(fiverm.error&&/stale\/invalid|deviation|Live quote unavailable|quote invalid\/stale|market closed|price mismatch/i.test(fiverm.error))throw new Error('5M market-data safety check failed; signal scan blocked: '+fiverm.error);let pe=one.length>=31?scanPE10Core(one,bias,five):[],library=[];if(one.length>=50)pe.push(...await scanSMT(one,bias));library=await scanPatternLibrary(bias,one,five);const vip=await scanVIP15(biasData,one,five);const all=[...pe,...library,...vip],dedup=new Set(),signals=[];for(const s of all){if(!Number.isFinite(Number(s.rr))||Number(s.rr)<2)continue;const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,dataAvailability:{oneMinute:one.length,fiveMinute:five.length,hourly:biasData.historyBars.h1,fifteenMinute:biasData.historyBars.m15,oneMinuteError:onerm.error,fiveMinuteError:fiverm.error},signalCount:signals.length,signals};lastEngineError=null;publishLiquidSignals(signals);for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
 let scanBusy=false;async function periodicScan(){if(scanBusy)return;scanBusy=true;try{const r=await scanEngine();console.log('Pinpoint Engine scan:',r.signalCount,'signals; bias:',r.bias);}catch(e){lastEngineError=e.message;console.error('Pinpoint Engine scan error:',e.message);}finally{scanBusy=false;}}
 
 async function getDailyClosedTrades(dateKey=istDateKey()){if(GOOGLE_SHEETS_WEBHOOK_URL&&GOOGLE_SHEETS_READ_KEY){try{const u=new URL(GOOGLE_SHEETS_WEBHOOK_URL);u.searchParams.set('action','report');u.searchParams.set('date',dateKey);u.searchParams.set('key',GOOGLE_SHEETS_READ_KEY);const r=await fetch(u.toString(),{signal:AbortSignal.timeout(15000)}),j=await r.json();if(r.ok&&j.success===true&&Array.isArray(j.trades))return j.trades;}catch(e){console.error('Google Sheets daily read error:',e.message);}}return closedTrades.filter(x=>x.dateIST===dateKey);}
@@ -2213,9 +2315,9 @@ async function pollTelegramCommands(){if(!TELEGRAM_BOT_TOKEN||!TELEGRAM_CHAT_ID|
 function scheduleDailyReport(){const now=Date.now(),ist=new Date(now+330*60000),hour=ist.getUTCHours(),targetHour=hour<22?22:0;let targetLocal=Date.UTC(ist.getUTCFullYear(),ist.getUTCMonth(),ist.getUTCDate(),targetHour,0,0);if(targetHour===0)targetLocal+=86400000;const delay=Math.max(1000,targetLocal-330*60000-now);setTimeout(async()=>{try{const reportDate=targetHour===0?new Date(Date.now()-330*60000-86400000):new Date();await sendDailyReport(istDateKey(reportDate));}catch(e){console.error('Daily report error:',e.message);}scheduleDailyReport();},delay);}
 
 
-router.get('/status',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString(),telegramConfigured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),googleSheetsWebhookConfigured:!!GOOGLE_SHEETS_WEBHOOK_URL,googleSheetsReadConfigured:!!GOOGLE_SHEETS_READ_KEY,lotSize:LOT_SIZE,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,totalModels:STRATEGY_LIBRARY.length+PE10.length,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',marketPriceValidation:marketDataStatus,lastScan:lastEngineScan?.generatedAt||null,lastError:lastEngineError}));
+router.get('/status',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString(),telegramConfigured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),googleSheetsWebhookConfigured:!!GOOGLE_SHEETS_WEBHOOK_URL,googleSheetsReadConfigured:!!GOOGLE_SHEETS_READ_KEY,lotSize:LOT_SIZE,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',marketPriceValidation:marketDataStatus,lastScan:lastEngineScan?.generatedAt||null,lastError:lastEngineError}));
 router.get('/health',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',lastError:lastEngineError}));
-router.get('/',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',symbol:OUTPUT_SYMBOL,lotSize:LOT_SIZE,contextTimeframes:['1H','15M'],setupTimeframe:'5M',entryTimeframe:'1M',strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,totalModels:STRATEGY_LIBRARY.length+PE10.length,pe10:PE10,strategies:STRATEGY_LIBRARY.map(({id,name,family})=>({id,name,family})),signalEndpoint:'/engine/signals/decision',statusEndpoint:'/engine/signals/status'}));
+router.get('/',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',symbol:OUTPUT_SYMBOL,lotSize:LOT_SIZE,contextTimeframes:['1H','15M'],setupTimeframe:'5M',entryTimeframe:'1M',strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length,pe10:PE10,vip15:VIP15,strategies:STRATEGY_LIBRARY.map(({id,name,family})=>({id,name,family})),signalEndpoint:'/engine/signals/decision',statusEndpoint:'/engine/signals/status'}));
 router.get('/market/price',async(req,res)=>{try{const live=await getLiveGoldPrice(),c=await getCandles('5min',150);res.json({success:true,instrument:OUTPUT_SYMBOL,livePrice:live.price,priceSource:live.source,lastClosed5MCandle:{time:last(c).time,close:last(c).close},validation:marketDataStatus});}catch(e){res.status(503).json({success:false,error:e.message,validation:marketDataStatus});}});
 router.get('/signals/decision',auth,async(req,res)=>{try{res.json(await scanEngine());}catch(e){res.status(503).json({success:false,error:e.message,bias:'NEUTRAL',signals:[]});}});
 router.get('/signals/status',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',lastScan:lastEngineScan,lastError:lastEngineError,lotSize:LOT_SIZE,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',telegramEnabled:telegramEnabledByStrategy}));
@@ -2225,7 +2327,7 @@ router.post('/liquid/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal
 router.get('/liquid/status',liquidExecutionAuth,(req,res)=>res.json({success:true,autoTrade:LIQUID_AUTO_TRADE,pendingSignals:liquidPendingSignals.size,consumedSignals:liquidConsumedSignalIds.size,lotSize:LOT_SIZE,signalEndpoint:'/engine/liquid/execution-signal',consumeEndpoint:'/engine/liquid/consume'}));
 hostApp.get('/orderflow/execution-signal',liquidExecutionAuth,(req,res)=>res.json(liquidExecutionSignal()));
 hostApp.post('/p78/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal(req,res));
-router.get('/strategies',(req,res)=>res.json({success:true,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,totalModels:STRATEGY_LIBRARY.length+PE10.length,pe10:PE10,strategies:STRATEGY_LIBRARY.map(({id,name,family,params})=>({id,name,family,params})),lotSize:LOT_SIZE}));
+router.get('/strategies',(req,res)=>res.json({success:true,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length,pe10:PE10,vip15:VIP15,strategies:STRATEGY_LIBRARY.map(({id,name,family,params})=>({id,name,family,params})),lotSize:LOT_SIZE}));
 router.post('/telegram/:strategy',auth,(req,res)=>{const key=String(req.params.strategy||'').toUpperCase();if(!Object.prototype.hasOwnProperty.call(telegramEnabledByStrategy,key))return res.status(404).json({success:false,error:'Unknown strategy ID'});telegramEnabledByStrategy[key]=!!req.body?.enabled;res.json({success:true,strategy:key,telegramEnabled:telegramEnabledByStrategy[key]});});
 router.get('/telegram/status',(req,res)=>res.json({success:true,configured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),strategies:telegramEnabledByStrategy}));
 router.post('/report/trade',auth,async(req,res)=>{try{res.json({success:true,...await addClosedTrade(req.body||{})});}catch(e){res.status(400).json({success:false,error:e.message});}});
@@ -2244,5 +2346,5 @@ setInterval(() => newStrategyEngine.scan(), 15000);
 newStrategyEngine.scheduleDailyReport();
 
 app.listen(PORT,"0.0.0.0", () => {
-  console.log(`XAUUSD Legacy Server Shell + 200 Strategy + 10 Pinpoint Engine listening on ${PORT}`);
+  console.log(`XAUUSD Legacy Server Shell + 200 Strategy + 10 Pinpoint + VIP 15 Engine listening on ${PORT}`);
 });
