@@ -2311,7 +2311,46 @@ async function sendDailyReport(dateKey=istDateKey()){
  const lines=['📊 XAUUSD PINPOINT ENGINE REPORT',`Date: ${dateKey} IST`,`Closed trades: ${rows.length} | W ${wins} | L ${losses} | BE ${be}`,`Win rate: ${wins+losses?round(wins/(wins+losses)*100,2)+'%':'N/A'}`,`Net P/L: ${round(net,2)}`,'BY STRATEGY'];
  const groups=new Map();for(const r of rows){if(!groups.has(r.strategy))groups.set(r.strategy,[]);groups.get(r.strategy).push(r);}for(const [name,g] of groups){const w=g.filter(x=>x.result==='WIN').length,l=g.filter(x=>x.result==='LOSS').length,p=g.reduce((a,x)=>a+(x.pnl||0),0);lines.push(`${name}: ${g.length} trades | W${w}/L${l} | Net ${round(p,2)}`);}await sendTelegram(lines.join('\n'));
 }
-async function pollTelegramCommands(){if(!TELEGRAM_BOT_TOKEN||!TELEGRAM_CHAT_ID||pollTelegramCommands.busy)return;pollTelegramCommands.busy=true;try{const u=`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates?offset=${pollTelegramCommands.offset||0}&timeout=0`;const r=await fetch(u,{signal:AbortSignal.timeout(10000)}),j=await r.json();if(!r.ok||!j.ok||!Array.isArray(j.result))return;for(const up of j.result){pollTelegramCommands.offset=Math.max(pollTelegramCommands.offset||0,Number(up.update_id)+1);const m=up.message;if(!m?.text||String(m.chat?.id)!==String(TELEGRAM_CHAT_ID))continue;const cmd=m.text.trim().split(/\s+/)[0].toLowerCase().split('@')[0];if(cmd==='/rahulreport'){await sendDailyReport(istDateKey());}else if(cmd==='/stop_all'){for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=false;await sendTelegram('All strategy Telegram signals OFF');}else if(cmd==='/start_all'){for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=true;await sendTelegram('All strategy Telegram signals ON');}else if(cmd==='/status_all'){const on=Object.values(telegramEnabledByStrategy).filter(Boolean).length;await sendTelegram(`Telegram strategies ON: ${on}/${Object.keys(telegramEnabledByStrategy).length} | Fixed lot: ${LOT_SIZE}`);}}}catch(e){console.error('Telegram command poll error:',e.message);}finally{pollTelegramCommands.busy=false;}}
+async function pollTelegramCommands(){
+ if(!TELEGRAM_BOT_TOKEN||!TELEGRAM_CHAT_ID||pollTelegramCommands.busy)return;
+ pollTelegramCommands.busy=true;
+ try{
+  const u=`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates?offset=${pollTelegramCommands.offset||0}&timeout=0`;
+  const r=await fetch(u,{signal:AbortSignal.timeout(10000)}),j=await r.json();
+  if(!r.ok||!j.ok||!Array.isArray(j.result))return;
+  const legacy210=[...STRATEGY_LIBRARY,...PE10].map(x=>x.id);
+  const higherConfirm=VIP15.map(x=>x.id);
+  const setGroup=(ids,enabled)=>{for(const id of ids)telegramEnabledByStrategy[id]=enabled;};
+  const countGroup=ids=>ids.filter(id=>telegramEnabledByStrategy[id]===true).length;
+  for(const up of j.result){
+   pollTelegramCommands.offset=Math.max(pollTelegramCommands.offset||0,Number(up.update_id)+1);
+   const m=up.message;
+   if(!m?.text||String(m.chat?.id)!==String(TELEGRAM_CHAT_ID))continue;
+   const cmd=m.text.trim().split(/\s+/)[0].toLowerCase().split('@')[0];
+   if(cmd==='/rahulreport'){
+    await sendDailyReport(istDateKey());
+   }else if(cmd==='/stop_all'){
+    for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=false;
+    await sendTelegram('All strategy Telegram signals OFF (210 + Higher Confirm 15)');
+   }else if(cmd==='/start_all'){
+    for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=true;
+    await sendTelegram('All strategy Telegram signals ON (210 + Higher Confirm 15)');
+   }else if(cmd==='/stop_210'){
+    setGroup(legacy210,false);await sendTelegram('210 strategies Telegram signals OFF (200 + PE10). Higher Confirm 15 unchanged.');
+   }else if(cmd==='/start_210'){
+    setGroup(legacy210,true);await sendTelegram('210 strategies Telegram signals ON (200 + PE10). Higher Confirm 15 unchanged.');
+   }else if(cmd==='/stop_higher'){
+    setGroup(higherConfirm,false);await sendTelegram('Higher Confirm VIP15 Telegram signals OFF. 210 strategies unchanged.');
+   }else if(cmd==='/start_higher'){
+    setGroup(higherConfirm,true);await sendTelegram('Higher Confirm VIP15 Telegram signals ON. 210 strategies unchanged.');
+   }else if(cmd==='/status_all'){
+    const total=Object.keys(telegramEnabledByStrategy).length,on=Object.values(telegramEnabledByStrategy).filter(Boolean).length;
+    await sendTelegram(`Telegram Status\n210 Strategies: ${countGroup(legacy210)}/210 ON\nHigher Confirm VIP15: ${countGroup(higherConfirm)}/15 ON\nTotal: ${on}/${total} ON\nFixed lot: ${LOT_SIZE}`);
+   }
+  }
+ }catch(e){console.error('Telegram command poll error:',e.message);}
+ finally{pollTelegramCommands.busy=false;}
+}
 function scheduleDailyReport(){const now=Date.now(),ist=new Date(now+330*60000),hour=ist.getUTCHours(),targetHour=hour<22?22:0;let targetLocal=Date.UTC(ist.getUTCFullYear(),ist.getUTCMonth(),ist.getUTCDate(),targetHour,0,0);if(targetHour===0)targetLocal+=86400000;const delay=Math.max(1000,targetLocal-330*60000-now);setTimeout(async()=>{try{const reportDate=targetHour===0?new Date(Date.now()-330*60000-86400000):new Date();await sendDailyReport(istDateKey(reportDate));}catch(e){console.error('Daily report error:',e.message);}scheduleDailyReport();},delay);}
 
 
