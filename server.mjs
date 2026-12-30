@@ -1997,6 +1997,9 @@ const VIP15=[
  {id:'VIP_15_MULTI_TIMEFRAME_CONFLUENCE',name:'VIP 15 — Multi Timeframe Confluence'}
 ];
 for(const model of VIP15)telegramEnabledByStrategy[model.id]=true;
+const VIP50_NAMES=['Wyckoff Spring Reversal', 'Wyckoff Upthrust Reversal', 'Protected Swing Trend Continuation', 'Bull Flag Breakout', 'Bear Flag Breakdown', 'Ascending Triangle Breakout', 'Descending Triangle Breakdown', 'Previous Day High Acceptance', 'Previous Day Low Acceptance', 'Volatility Compression Expansion'];
+const VIP50=VIP50_NAMES.map((name,i)=>({id:`VIP50_${String(i+1).padStart(2,'0')}_${name.toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_|_$/g,'')}`,name:`VIP HIGH ${String(i+1).padStart(2,'0')} — ${name}`}));
+for(const model of VIP50)telegramEnabledByStrategy[model.id]=true;
 let vipSilverCache={at:0,data:[]};
 
 function num(v,d=null){const n=Number(v);return Number.isFinite(n)?n:d;}
@@ -2073,7 +2076,7 @@ const closedTrades=[],closedTradeIds=new Set();
 async function addClosedTrade(body={}){const tradeId=String(body.tradeId||'').trim();if(!tradeId)throw new Error('tradeId required');if(closedTradeIds.has(tradeId))return{duplicate:true,tradeId};const result=String(body.result||'UNKNOWN').toUpperCase();if(!['WIN','LOSS','BE','UNKNOWN'].includes(result))throw new Error('result must be WIN, LOSS, BE, or UNKNOWN');const rec={tradeId,strategy:String(body.strategy||'Unknown Strategy'),category:String(body.category||'XAUUSD'),pattern:String(body.pattern||body.strategy||'Unknown'),direction:String(body.direction||body.side||'-'),result,pnl:num(body.pnl),lots:num(body.lots,LOT_SIZE),entry:num(body.entry),exit:num(body.exit),stopLoss:num(body.stopLoss??body.sl),takeProfit:num(body.takeProfit??body.tp),openedAt:body.openedAt||null,closedAt:body.closedAt||new Date().toISOString(),dateIST:istDateKey(new Date(body.closedAt||Date.now()))};closedTradeIds.add(tradeId);closedTrades.push(rec);await postSheets({eventType:'CLOSED_TRADE',...rec});return{duplicate:false,record:rec};}
 
 function analyzeTrend(c){if(c.length<30)return{bias:'NEUTRAL',reason:'not enough candles'};const closes=c.map(x=>x.close),e20=last(emaSeries(closes,20)),e50=last(emaSeries(closes,50)),x=last(c);if(e20>e50&&x.close>e20)return{bias:'BUY',ema20:round(e20),ema50:round(e50),close:round(x.close)};if(e20<e50&&x.close<e20)return{bias:'SELL',ema20:round(e20),ema50:round(e50),close:round(x.close)};return{bias:'NEUTRAL',ema20:round(e20),ema50:round(e50),close:round(x.close)};}
-async function getHigherTimeframeBias(){const [h1r,m15r]=await Promise.allSettled([getCandles('1h',30),getCandles('15min',60)]);const h1=h1r.status==='fulfilled'?h1r.value:[],m15=m15r.status==='fulfilled'?m15r.value:[],a=analyzeTrend(h1),b=analyzeTrend(m15);return{bias:a.bias===b.bias?a.bias:'NEUTRAL',h1:a,m15:b,historyBars:{h1:h1.length,m15:m15.length},dataErrors:{h1:h1r.status==='rejected'?h1r.reason?.message:null,m15:m15r.status==='rejected'?m15r.reason?.message:null},historyPolicy:'Requests: H1 30 and M15 60 closed candles; partial valid history is allowed; unavailable timeframe falls back to NEUTRAL.'};}
+async function getHigherTimeframeBias(){const [h1r,m15r]=await Promise.allSettled([getCandles('1h',30),getCandles('15min',60)]);const h1=h1r.status==='fulfilled'?h1r.value:[],m15=m15r.status==='fulfilled'?m15r.value:[],a=analyzeTrend(h1),b=analyzeTrend(m15);return{bias:a.bias===b.bias?a.bias:'NEUTRAL',h1:a,m15:b,candles:{h1,m15},historyBars:{h1:h1.length,m15:m15.length},dataErrors:{h1:h1r.status==='rejected'?h1r.reason?.message:null,m15:m15r.status==='rejected'?m15r.reason?.message:null},historyPolicy:'Requests: H1 30 and M15 60 closed candles; partial valid history is allowed; unavailable timeframe falls back to NEUTRAL.'};}
 function resolveTarget(side,entry,sl,candles,rrFallback=2){const risk=Math.abs(entry-sl);if(!Number.isFinite(risk)||risk<=0)return{tp:null,rr:null,targetType:'INVALID_RISK'};const piv=mPivots(candles.slice(0,-1),3,3),targets=side==='BUY'?piv.highs.map(x=>x.p).filter(x=>x>entry).sort((a,b)=>a-b):piv.lows.map(x=>x.p).filter(x=>x<entry).sort((a,b)=>b-a);const nearest=targets.length?targets[0]:null;if(nearest===null)return{tp:null,rr:null,targetType:'NO_CONFIRMED_LIQUIDITY_TARGET'};const rawRR=Math.abs(nearest-entry)/risk;if(!Number.isFinite(rawRR)||rawRR<2)return{tp:null,rr:round(rawRR,2),targetType:'INSUFFICIENT_2R_SPACE',liquidityTarget:round(nearest)};return{tp:round(nearest),rr:round(rawRR,2),targetType:'CONFIRMED_LIQUIDITY_TARGET_RR_2_PLUS',liquidityTarget:round(nearest)};}
 function resolveVIPTarget(side,entry,sl,candles){const t=resolveTarget(side,entry,sl,candles,2);if(!t?.tp||!Number.isFinite(t.rr)||t.rr<2)return null;return t;}
 function makePELevels(side,entry,extreme,candles,rrFallback=2){const atr=mAtrLast(candles);if(!Number.isFinite(atr)||atr<=0)return null;const buffer=Math.max(atr*.15,.15);const sl=side==='BUY'?extreme-buffer:extreme+buffer;const risk=Math.abs(entry-sl);if(!Number.isFinite(risk)||risk<Math.max(atr*.2,.15)||risk>atr*5)return null;const target=resolveTarget(side,entry,sl,candles,rrFallback);if(!target.tp||target.rr<1.5)return null;return{entry:round(entry),stopLoss:round(sl),takeProfit:target.tp,rr:target.rr,risk:round(risk),targetType:target.targetType};}
@@ -2302,7 +2305,127 @@ async function scanVIP15(biasData,one,five){
  return out;
 }
 
-async function scanEngine(){const [biasData,onerm,fiverm]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message})),getCandles('5min',150).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message}))]);const one=onerm.data,five=fiverm.data,bias=biasData.bias;if(fiverm.error&&/stale\/invalid|deviation|Live quote unavailable|quote invalid\/stale|market closed|price mismatch/i.test(fiverm.error))throw new Error('5M market-data safety check failed; signal scan blocked: '+fiverm.error);let pe=one.length>=31?scanPE10Core(one,bias,five):[],library=[];if(one.length>=50)pe.push(...await scanSMT(one,bias));library=await scanPatternLibrary(bias,one,five);const vip=await scanVIP15(biasData,one,five);const all=[...pe,...library,...vip],dedup=new Set(),signals=[];for(const s of all){if(!Number.isFinite(Number(s.rr))||Number(s.rr)<2)continue;const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,dataAvailability:{oneMinute:one.length,fiveMinute:five.length,hourly:biasData.historyBars.h1,fifteenMinute:biasData.historyBars.m15,oneMinuteError:onerm.error,fiveMinuteError:fiverm.error},signalCount:signals.length,signals};lastEngineError=null;publishLiquidSignals(signals);for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
+// VIP HIGH: a deliberately smaller set of individually defined price-action models; quality gates mirror VIP15.
+// All detections use the already-fetched XAUUSD candles only; no additional feed calls.
+// VIP HIGH: each model has its own 5M setup definition, followed by the same
+// completed-candle sequencing and structural-risk discipline used by VIP15.
+// The count is deliberately limited to independently defined setups; no generic
+// detector list or parameter-name variants are used.
+async function scanVIP50(biasData,one,five){
+ if(!Array.isArray(one)||one.length<20||!Array.isArray(five)||five.length<80)return[];
+ const x=last(five),hist=five.slice(0,-1),entryCandle=last(one),atr5=mAtrLast(five),atr1=mAtrLast(one);
+ if(!x||!entryCandle||!Number.isFinite(atr5)||atr5<=0||!Number.isFinite(atr1)||atr1<=0)return[];
+ const setupTime=new Date(x.time).getTime(),entryTime=new Date(entryCandle.time).getTime();
+ if(!Number.isFinite(setupTime)||!Number.isFinite(entryTime)||entryTime<setupTime+4*60000)return[];
+ const h1=biasData?.h1?.bias||'NEUTRAL',m15=biasData?.m15?.bias||'NEUTRAL';
+ const clock=(value,tz)=>{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value));return Object.fromEntries(parts.map(z=>[z.type,z.value]));};
+ const body=mBody(x),range=mRange(x),bull=mBull(x),bear=mBear(x);
+ const ema20=mEmaLast(five,20),ema50=mEmaLast(five,50);
+ const bullConfirm=mBull(entryCandle)&&entryCandle.close>x.close&&entryCandle.close>entryCandle.open+mRange(entryCandle)*.15;
+ const bearConfirm=mBear(entryCandle)&&entryCandle.close<x.close&&entryCandle.close<entryCandle.open-mRange(entryCandle)*.15;
+ const out=[];
+ const w=n=>hist.slice(-n),hi=a=>mMax(a.map(z=>z.high)),lo=a=>mMin(a.map(z=>z.low));
+ const continuationOK=side=>{
+  const a=side==='BUY'?h1==='BUY':h1==='SELL',b=side==='BUY'?m15==='BUY':m15==='SELL';
+  const oa=side==='BUY'?h1==='SELL':h1==='BUY',ob=side==='BUY'?m15==='SELL':m15==='BUY';
+  return (a||b)&&!oa&&!ob;
+ };
+ const reversalOK=side=>{
+  const oa=side==='BUY'?h1==='SELL':h1==='BUY',ob=side==='BUY'?m15==='SELL':m15==='BUY';
+  const a=side==='BUY'?h1==='BUY':h1==='SELL',b=side==='BUY'?m15==='BUY':m15==='SELL';
+  return !(oa&&ob)&&(a||b||h1==='NEUTRAL'||m15==='NEUTRAL');
+ };
+ const add=(i,side,extreme,reason,reversal=false)=>{
+  if(!Number.isFinite(extreme))return;
+  if(reversal?!reversalOK(side):!continuationOK(side))return;
+  if((side==='BUY'&&!bullConfirm)||(side==='SELL'&&!bearConfirm))return;
+  if(Math.abs(entryCandle.close-x.close)>atr1*2.5)return;
+  const closePos=side==='BUY'?(x.close-x.low)/range:(x.high-x.close)/range;
+  if(closePos<.68||body<atr5*.35)return;
+  const buffer=Math.max(atr5*.35,atr1*.5,.20);
+  const sl=side==='BUY'?extreme-buffer:extreme+buffer,entry=entryCandle.close,risk=Math.abs(entry-sl);
+  if(!Number.isFinite(risk)||risk<=Math.max(.05,atr1*.15)||risk>atr5*3.5)return;
+  const target=resolveVIPTarget(side,entry,sl,five);
+  if(!target?.tp||!Number.isFinite(target.rr)||target.rr<2)return;
+  const meta=VIP50[i];
+  if(!meta)return;
+  out.push({setupId:meta.id,strategyName:meta.name,group:'VIP HIGH CONFIRMATION',direction:side,entry:round(entry),stopLoss:round(sl),takeProfit:target.tp,rr:target.rr,risk:round(risk),targetType:target.targetType,entryTimeframe:'1M',setupTimeframe:'5M',candleTime:entryCandle.time,reason:reason+' | completed 5M pattern + later completed 1M follow-through | H1/M15 context | structural SL + ATR buffer'});
+ };
+
+ // 01 — Wyckoff spring: sweep a mature range floor, reclaim it with rejection and displacement.
+ {
+  const base=w(30),floor=lo(base),top=hi(base),lower=mLower(x);
+  if(x.low<floor-atr5*.08&&x.close>floor+atr5*.12&&lower>=body*.65&&bull&&body>=atr5*.65&&(x.close-x.low)/range>=.72&&x.close<(floor+top)/2+atr5)
+   add(0,'BUY',Math.min(x.low,floor),'Wyckoff spring: established range-floor sweep, reclaim, dominant lower wick and bullish displacement',true);
+ }
+ // 02 — Wyckoff upthrust: sweep a mature range ceiling and close back below it.
+ {
+  const base=w(30),ceiling=hi(base),floor=lo(base),upper=mUpper(x);
+  if(x.high>ceiling+atr5*.08&&x.close<ceiling-atr5*.12&&upper>=body*.65&&bear&&body>=atr5*.65&&(x.high-x.close)/range>=.72&&x.close>(floor+ceiling)/2-atr5)
+   add(1,'SELL',Math.max(x.high,ceiling),'Wyckoff upthrust: established range-ceiling raid, rejection wick and bearish displacement',true);
+ }
+ // 05 — protected swing continuation: aligned higher-timeframe trend, confirmed pivot protection and expansion.
+ {
+  const piv=mPivots(hist,3,3),pl=last(piv.lows),ph=last(piv.highs);
+  if(ema20>ema50&&pl&&hist.length-pl.i<=14&&x.low>pl.p&&x.close>hist.at(-1).high&&bull&&body>=atr5*.55)
+   add(2,'BUY',Math.min(x.low,pl.p),'Bullish protected swing held; EMA20/50 and H1/M15 context align; 5M expansion clears prior candle',false);
+  if(ema20<ema50&&ph&&hist.length-ph.i<=14&&x.high<ph.p&&x.close<hist.at(-1).low&&bear&&body>=atr5*.55)
+   add(2,'SELL',Math.max(x.high,ph.p),'Bearish protected swing held; EMA20/50 and H1/M15 context align; 5M expansion clears prior candle',false);
+ }
+ // 06 — bull flag: measured impulse, compact countertrend pause, then close above flag ceiling.
+ {
+  const impulse=w(12).slice(0,5),flag=w(7).slice(0,6),move=last(impulse).close-impulse[0].open;
+  if(move>=atr5*2.2&&hi(flag)-lo(flag)<=move*.55&&flag.at(-1).close<flag[0].close&&x.close>hi(flag)&&bull&&body>=atr5*.55)
+   add(3,'BUY',Math.min(lo(flag),x.low),'Bull flag: strong measured impulse, contained countertrend pause and bullish close above flag range',false);
+ }
+ // 07 — bear flag: measured downside impulse, compact countertrend pause, then close below flag floor.
+ {
+  const impulse=w(12).slice(0,5),flag=w(7).slice(0,6),move=impulse[0].open-last(impulse).close;
+  if(move>=atr5*2.2&&hi(flag)-lo(flag)<=move*.55&&flag.at(-1).close>flag[0].close&&x.close<lo(flag)&&bear&&body>=atr5*.55)
+   add(4,'SELL',Math.max(hi(flag),x.high),'Bear flag: strong measured downside impulse, contained countertrend pause and bearish close below flag range',false);
+ }
+ // 08 — ascending triangle: three confirmed near-equal highs and rising swing lows, then displacement break.
+ {
+  const q=w(42),piv=mPivots(q,2,2),hs=piv.highs.slice(-3),ls=piv.lows.slice(-3);
+  if(hs.length===3&&ls.length===3&&Math.max(...hs.map(z=>z.p))-Math.min(...hs.map(z=>z.p))<=atr5*.30&&ls[2].p>ls[1].p&&ls[1].p>ls[0].p&&x.close>Math.max(...hs.map(z=>z.p))&&bull&&body>=atr5*.6)
+   add(5,'BUY',Math.min(x.low,ls[0].p),'Ascending triangle: three confirmed flat resistance tests, rising swing support and bullish displacement breakout',false);
+ }
+ // 09 — descending triangle: three confirmed near-equal lows and falling swing highs, then displacement break.
+ {
+  const q=w(42),piv=mPivots(q,2,2),hs=piv.highs.slice(-3),ls=piv.lows.slice(-3);
+  if(hs.length===3&&ls.length===3&&Math.max(...ls.map(z=>z.p))-Math.min(...ls.map(z=>z.p))<=atr5*.30&&hs[2].p<hs[1].p&&hs[1].p<hs[0].p&&x.close<Math.min(...ls.map(z=>z.p))&&bear&&body>=atr5*.6)
+   add(6,'SELL',Math.max(x.high,hs[0].p),'Descending triangle: three confirmed flat support tests, falling swing resistance and bearish displacement breakdown',false);
+ }
+ // Previous-day levels require adequate H1 coverage for the entire prior IST trading day.
+ {
+  const h1bars=biasData?.candles?.h1||[],today=istDateKey(new Date(x.time));
+  const priorDays=h1bars.filter(z=>istDateKey(new Date(z.time))!==today);
+  const priorKey=priorDays.length?istDateKey(new Date(priorDays.at(-1).time)):null;
+  const prior=priorKey?priorDays.filter(z=>istDateKey(new Date(z.time))===priorKey):[];
+  const coverage=prior.length>=20&&Number(clock(prior[0].time,'Asia/Kolkata').hour)<=2&&Number(clock(prior.at(-1).time,'Asia/Kolkata').hour)>=21;
+  if(coverage){
+   const pdh=hi(prior),pdl=lo(prior);
+   // 10 — previous-day high: break, retest and close accepted above the level.
+   if(hist.at(-1).close<=pdh&&x.low<=pdh+atr5*.18&&x.close>pdh+atr5*.10&&bull&&body>=atr5*.5)
+    add(7,'BUY',Math.min(x.low,pdh-atr5*.05),'Previous-day high breakout retested and accepted above the verified prior-day high',false);
+   // 11 — previous-day low: break, retest and close accepted below the level.
+   if(hist.at(-1).close>=pdl&&x.high>=pdl-atr5*.18&&x.close<pdl-atr5*.10&&bear&&body>=atr5*.5)
+    add(8,'SELL',Math.max(x.high,pdl+atr5*.05),'Previous-day low breakdown retested and accepted below the verified prior-day low',false);
+  }
+ }
+ // 12 — volatility compression: a tight multi-candle coil expands beyond both the coil boundary and prior swing.
+ {
+  const coil=w(8),prior=w(30).slice(0,-8),coilRange=hi(coil)-lo(coil),priorAvg=prior.reduce((s,z)=>s+mRange(z),0)/Math.max(1,prior.length);
+  const tight=coilRange<=atr5*2.4&&coil.reduce((s,z)=>s+mRange(z),0)/coil.length<priorAvg*.72;
+  if(tight&&x.close>hi(coil)&&bull&&body>=atr5*.65)
+   add(9,'BUY',Math.min(x.low,lo(coil)),'Eight-candle volatility coil followed by bullish range expansion and close beyond compression ceiling',false);
+  if(tight&&x.close<lo(coil)&&bear&&body>=atr5*.65)
+   add(9,'SELL',Math.max(x.high,hi(coil)),'Eight-candle volatility coil followed by bearish range expansion and close beyond compression floor',false);
+ }
+ return out;
+}
+
+async function scanEngine(){const [biasData,onerm,fiverm]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message})),getCandles('5min',150).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message}))]);const one=onerm.data,five=fiverm.data,bias=biasData.bias;if(fiverm.error&&/stale\/invalid|deviation|Live quote unavailable|quote invalid\/stale|market closed|price mismatch/i.test(fiverm.error))throw new Error('5M market-data safety check failed; signal scan blocked: '+fiverm.error);let pe=one.length>=31?scanPE10Core(one,bias,five):[],library=[];if(one.length>=50)pe.push(...await scanSMT(one,bias));library=await scanPatternLibrary(bias,one,five);const vip=await scanVIP15(biasData,one,five);const vip50=await scanVIP50(biasData,one,five);const all=[...pe,...library,...vip,...vip50],dedup=new Set(),signals=[];for(const s of all){if(!Number.isFinite(Number(s.rr))||Number(s.rr)<2)continue;const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,dataAvailability:{oneMinute:one.length,fiveMinute:five.length,hourly:biasData.historyBars.h1,fifteenMinute:biasData.historyBars.m15,oneMinuteError:onerm.error,fiveMinuteError:fiverm.error},signalCount:signals.length,signals};lastEngineError=null;publishLiquidSignals(signals);for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
 let scanBusy=false;async function periodicScan(){if(scanBusy)return;scanBusy=true;try{const r=await scanEngine();console.log('Pinpoint Engine scan:',r.signalCount,'signals; bias:',r.bias);}catch(e){lastEngineError=e.message;console.error('Pinpoint Engine scan error:',e.message);}finally{scanBusy=false;}}
 
 async function getDailyClosedTrades(dateKey=istDateKey()){if(GOOGLE_SHEETS_WEBHOOK_URL&&GOOGLE_SHEETS_READ_KEY){try{const u=new URL(GOOGLE_SHEETS_WEBHOOK_URL);u.searchParams.set('action','report');u.searchParams.set('date',dateKey);u.searchParams.set('key',GOOGLE_SHEETS_READ_KEY);const r=await fetch(u.toString(),{signal:AbortSignal.timeout(15000)}),j=await r.json();if(r.ok&&j.success===true&&Array.isArray(j.trades))return j.trades;}catch(e){console.error('Google Sheets daily read error:',e.message);}}return closedTrades.filter(x=>x.dateIST===dateKey);}
@@ -2318,10 +2441,15 @@ async function pollTelegramCommands(){
   const u=`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates?offset=${pollTelegramCommands.offset||0}&timeout=0`;
   const r=await fetch(u,{signal:AbortSignal.timeout(10000)}),j=await r.json();
   if(!r.ok||!j.ok||!Array.isArray(j.result))return;
-  const legacy210=[...STRATEGY_LIBRARY,...PE10].map(x=>x.id);
-  const higherConfirm=VIP15.map(x=>x.id);
+  // Four independently controlled groups: base 200, Pinpoint PE10, VIP15 and VIP10.
+  const base200=STRATEGY_LIBRARY.map(x=>x.id);
+  const pinpoint10=PE10.map(x=>x.id);
+  const vip15Ids=VIP15.map(x=>x.id);
+  const vip10Ids=VIP50.map(x=>x.id);
+  const all210=[...base200,...pinpoint10];
   const setGroup=(ids,enabled)=>{for(const id of ids)telegramEnabledByStrategy[id]=enabled;};
   const countGroup=ids=>ids.filter(id=>telegramEnabledByStrategy[id]===true).length;
+  const reportGroup=(label,ids)=>`${label}: ${countGroup(ids)}/${ids.length} ON`;
   for(const up of j.result){
    pollTelegramCommands.offset=Math.max(pollTelegramCommands.offset||0,Number(up.update_id)+1);
    const m=up.message;
@@ -2331,21 +2459,41 @@ async function pollTelegramCommands(){
     await sendDailyReport(istDateKey());
    }else if(cmd==='/stop_all'){
     for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=false;
-    await sendTelegram('All strategy Telegram signals OFF (210 + Higher Confirm 15)');
+    await sendTelegram('All Telegram signals OFF: 200 + Pinpoint 10 + VIP15 + VIP10.');
    }else if(cmd==='/start_all'){
     for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=true;
-    await sendTelegram('All strategy Telegram signals ON (210 + Higher Confirm 15)');
+    await sendTelegram('All Telegram signals ON: 200 + Pinpoint 10 + VIP15 + VIP10.');
+   }else if(cmd==='/stop_200'){
+    setGroup(base200,false);await sendTelegram('200 base strategies Telegram signals OFF. Pinpoint 10, VIP15 and VIP10 unchanged.');
+   }else if(cmd==='/start_200'){
+    setGroup(base200,true);await sendTelegram('200 base strategies Telegram signals ON. Pinpoint 10, VIP15 and VIP10 unchanged.');
+   }else if(cmd==='/status_200'){
+    await sendTelegram(reportGroup('200 base strategies',base200));
+   }else if(cmd==='/stop_pinpoint'||cmd==='/stop_pe10'){
+    setGroup(pinpoint10,false);await sendTelegram('Pinpoint PE10 Telegram signals OFF. 200 base strategies, VIP15 and VIP10 unchanged.');
+   }else if(cmd==='/start_pinpoint'||cmd==='/start_pe10'){
+    setGroup(pinpoint10,true);await sendTelegram('Pinpoint PE10 Telegram signals ON. 200 base strategies, VIP15 and VIP10 unchanged.');
+   }else if(cmd==='/status_pinpoint'||cmd==='/status_pe10'){
+    await sendTelegram(reportGroup('Pinpoint PE10',pinpoint10));
    }else if(cmd==='/stop_210'){
-    setGroup(legacy210,false);await sendTelegram('210 strategies Telegram signals OFF (200 + PE10). Higher Confirm 15 unchanged.');
+    setGroup(all210,false);await sendTelegram('Combined 210 OFF: 200 base + Pinpoint PE10. VIP15 and VIP10 unchanged.');
    }else if(cmd==='/start_210'){
-    setGroup(legacy210,true);await sendTelegram('210 strategies Telegram signals ON (200 + PE10). Higher Confirm 15 unchanged.');
-   }else if(cmd==='/stop_higher'){
-    setGroup(higherConfirm,false);await sendTelegram('Higher Confirm VIP15 Telegram signals OFF. 210 strategies unchanged.');
-   }else if(cmd==='/start_higher'){
-    setGroup(higherConfirm,true);await sendTelegram('Higher Confirm VIP15 Telegram signals ON. 210 strategies unchanged.');
+    setGroup(all210,true);await sendTelegram('Combined 210 ON: 200 base + Pinpoint PE10. VIP15 and VIP10 unchanged.');
+   }else if(cmd==='/stop_vip15'||cmd==='/stop_higher'){
+    setGroup(vip15Ids,false);await sendTelegram('VIP15 Telegram signals OFF. 200, Pinpoint 10 and VIP10 unchanged.');
+   }else if(cmd==='/start_vip15'||cmd==='/start_higher'){
+    setGroup(vip15Ids,true);await sendTelegram('VIP15 Telegram signals ON. 200, Pinpoint 10 and VIP10 unchanged.');
+   }else if(cmd==='/status_vip15'||cmd==='/status_higher'){
+    await sendTelegram(reportGroup('VIP15',vip15Ids));
+   }else if(cmd==='/stop_vip10'||cmd==='/stop_vip50'){
+    setGroup(vip10Ids,false);await sendTelegram('VIP10 Telegram signals OFF. 200, Pinpoint 10 and VIP15 unchanged.');
+   }else if(cmd==='/start_vip10'||cmd==='/start_vip50'){
+    setGroup(vip10Ids,true);await sendTelegram('VIP10 Telegram signals ON. 200, Pinpoint 10 and VIP15 unchanged.');
+   }else if(cmd==='/status_vip10'||cmd==='/status_vip50'){
+    await sendTelegram(reportGroup('VIP10',vip10Ids));
    }else if(cmd==='/status_all'){
     const total=Object.keys(telegramEnabledByStrategy).length,on=Object.values(telegramEnabledByStrategy).filter(Boolean).length;
-    await sendTelegram(`Telegram Status\n210 Strategies: ${countGroup(legacy210)}/210 ON\nHigher Confirm VIP15: ${countGroup(higherConfirm)}/15 ON\nTotal: ${on}/${total} ON\nFixed lot: ${LOT_SIZE}`);
+    await sendTelegram(`Telegram Status\n${reportGroup('200 base',base200)}\n${reportGroup('Pinpoint PE10',pinpoint10)}\n${reportGroup('VIP15',vip15Ids)}\n${reportGroup('VIP10',vip10Ids)}\nCombined 210: ${countGroup(all210)}/210 ON\nTotal: ${on}/${total} ON\nFixed lot: ${LOT_SIZE}`);
    }
   }
  }catch(e){console.error('Telegram command poll error:',e.message);}
@@ -2354,9 +2502,9 @@ async function pollTelegramCommands(){
 function scheduleDailyReport(){const now=Date.now(),ist=new Date(now+330*60000),hour=ist.getUTCHours(),targetHour=hour<22?22:0;let targetLocal=Date.UTC(ist.getUTCFullYear(),ist.getUTCMonth(),ist.getUTCDate(),targetHour,0,0);if(targetHour===0)targetLocal+=86400000;const delay=Math.max(1000,targetLocal-330*60000-now);setTimeout(async()=>{try{const reportDate=targetHour===0?new Date(Date.now()-330*60000-86400000):new Date();await sendDailyReport(istDateKey(reportDate));}catch(e){console.error('Daily report error:',e.message);}scheduleDailyReport();},delay);}
 
 
-router.get('/status',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString(),telegramConfigured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),googleSheetsWebhookConfigured:!!GOOGLE_SHEETS_WEBHOOK_URL,googleSheetsReadConfigured:!!GOOGLE_SHEETS_READ_KEY,lotSize:LOT_SIZE,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',marketPriceValidation:marketDataStatus,lastScan:lastEngineScan?.generatedAt||null,lastError:lastEngineError}));
+router.get('/status',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString(),telegramConfigured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),googleSheetsWebhookConfigured:!!GOOGLE_SHEETS_WEBHOOK_URL,googleSheetsReadConfigured:!!GOOGLE_SHEETS_READ_KEY,lotSize:LOT_SIZE,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,vip50Count:VIP50.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length+VIP50.length,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',marketPriceValidation:marketDataStatus,lastScan:lastEngineScan?.generatedAt||null,lastError:lastEngineError}));
 router.get('/health',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',lastError:lastEngineError}));
-router.get('/',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',symbol:OUTPUT_SYMBOL,lotSize:LOT_SIZE,contextTimeframes:['1H','15M'],setupTimeframe:'5M',entryTimeframe:'1M',strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length,pe10:PE10,vip15:VIP15,strategies:STRATEGY_LIBRARY.map(({id,name,family})=>({id,name,family})),signalEndpoint:'/engine/signals/decision',statusEndpoint:'/engine/signals/status'}));
+router.get('/',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',symbol:OUTPUT_SYMBOL,lotSize:LOT_SIZE,contextTimeframes:['1H','15M'],setupTimeframe:'5M',entryTimeframe:'1M',strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,vip50Count:VIP50.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length+VIP50.length,pe10:PE10,vip15:VIP15,vip50:VIP50,strategies:STRATEGY_LIBRARY.map(({id,name,family})=>({id,name,family})),signalEndpoint:'/engine/signals/decision',statusEndpoint:'/engine/signals/status'}));
 router.get('/market/price',async(req,res)=>{try{const live=await getLiveGoldPrice(),c=await getCandles('5min',150);res.json({success:true,instrument:OUTPUT_SYMBOL,livePrice:live.price,priceSource:live.source,lastClosed5MCandle:{time:last(c).time,close:last(c).close},validation:marketDataStatus});}catch(e){res.status(503).json({success:false,error:e.message,validation:marketDataStatus});}});
 router.get('/signals/decision',auth,async(req,res)=>{try{res.json(await scanEngine());}catch(e){res.status(503).json({success:false,error:e.message,bias:'NEUTRAL',signals:[]});}});
 router.get('/signals/status',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',lastScan:lastEngineScan,lastError:lastEngineError,lotSize:LOT_SIZE,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',telegramEnabled:telegramEnabledByStrategy}));
@@ -2366,7 +2514,7 @@ router.post('/liquid/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal
 router.get('/liquid/status',liquidExecutionAuth,(req,res)=>res.json({success:true,autoTrade:LIQUID_AUTO_TRADE,pendingSignals:liquidPendingSignals.size,consumedSignals:liquidConsumedSignalIds.size,lotSize:LOT_SIZE,signalEndpoint:'/engine/liquid/execution-signal',consumeEndpoint:'/engine/liquid/consume'}));
 hostApp.get('/orderflow/execution-signal',liquidExecutionAuth,(req,res)=>res.json(liquidExecutionSignal()));
 hostApp.post('/p78/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal(req,res));
-router.get('/strategies',(req,res)=>res.json({success:true,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length,pe10:PE10,vip15:VIP15,strategies:STRATEGY_LIBRARY.map(({id,name,family,params})=>({id,name,family,params})),lotSize:LOT_SIZE}));
+router.get('/strategies',(req,res)=>res.json({success:true,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,vip50Count:VIP50.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length+VIP50.length,pe10:PE10,vip15:VIP15,vip50:VIP50,strategies:STRATEGY_LIBRARY.map(({id,name,family,params})=>({id,name,family,params})),lotSize:LOT_SIZE}));
 router.post('/telegram/:strategy',auth,(req,res)=>{const key=String(req.params.strategy||'').toUpperCase();if(!Object.prototype.hasOwnProperty.call(telegramEnabledByStrategy,key))return res.status(404).json({success:false,error:'Unknown strategy ID'});telegramEnabledByStrategy[key]=!!req.body?.enabled;res.json({success:true,strategy:key,telegramEnabled:telegramEnabledByStrategy[key]});});
 router.get('/telegram/status',(req,res)=>res.json({success:true,configured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),strategies:telegramEnabledByStrategy}));
 router.post('/report/trade',auth,async(req,res)=>{try{res.json({success:true,...await addClosedTrade(req.body||{})});}catch(e){res.status(400).json({success:false,error:e.message});}});
@@ -2385,5 +2533,5 @@ setInterval(() => newStrategyEngine.scan(), 15000);
 newStrategyEngine.scheduleDailyReport();
 
 app.listen(PORT,"0.0.0.0", () => {
-  console.log(`XAUUSD Legacy Server Shell + 200 Strategy + 10 Pinpoint + VIP 15 Engine listening on ${PORT}`);
+  console.log(`XAUUSD Legacy Server Shell + 200 Strategy + 10 Pinpoint + VIP15 + VIP50 Engine listening on ${PORT}`);
 });
