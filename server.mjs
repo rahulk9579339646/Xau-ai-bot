@@ -2044,6 +2044,8 @@ function inSilverBulletWindow(date){const p=newYorkParts(date),m=Number(p.hour)*
 function utcHour(date){return new Date(date).getUTCHours();}
 function latestFVG(c){if(c.length<3)return null;const a=c[c.length-3],x=c[c.length-1];if(x.low>a.high)return{side:'BUY',low:a.high,high:x.low};if(x.high<a.low)return{side:'SELL',low:x.high,high:a.low};return null;}
 function findOppositeBlock(c,side,lookback=12){for(let i=c.length-3;i>=Math.max(0,c.length-lookback);i--){const z=c[i];if(side==='BUY'&&mBear(z))return{index:i,low:z.low,high:z.open,extreme:z.low};if(side==='SELL'&&mBull(z))return{index:i,low:z.open,high:z.high,extreme:z.high};}return null;}
+function rollingVwap(c,period){const w=c.slice(-period);let pv=0,v=0;for(const z of w){const vol=Math.max(0,z.volume||0);pv+=((z.high+z.low+z.close)/3)*(vol||1);v+=(vol||1);}return v?pv/v:null;}
+function formatIST(value){const d=new Date(value);if(!Number.isFinite(d.getTime()))return String(value);return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(d)+' IST';}
 async function scanVIP15(biasData,one,five){
  if(!Array.isArray(one)||one.length<20||!Array.isArray(five)||five.length<55)return[];
  const x=last(five),hist=five.slice(0,-1),entryCandle=last(one),atr5=mAtrLast(five),atr1=mAtrLast(one);
