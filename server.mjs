@@ -2067,6 +2067,7 @@ function mPivots(c,left=3,right=3){
   }
   return {highs,lows};
 }
+function latestFVG(c){if(c.length<3)return null;const a=c[c.length-3],x=c[c.length-1];if(x.low>a.high)return{side:'BUY',low:a.high,high:x.low};if(x.high<a.low)return{side:'SELL',low:x.high,high:a.low};return null;}
 function sma(values,n){if(values.length<n)return null;const a=values.slice(-n);return a.reduce((x,y)=>x+y,0)/n;}
 function stddev(values,n){if(values.length<n)return null;const a=values.slice(-n),m=a.reduce((x,y)=>x+y,0)/n;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/n);}
 function macdLine(values,fast,slow){const ef=emaSeries(values,fast),es=emaSeries(values,slow);return values.map((_,i)=>Number.isFinite(ef[i])&&Number.isFinite(es[i])?ef[i]-es[i]:null);}
