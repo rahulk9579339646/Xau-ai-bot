@@ -1816,7 +1816,7 @@ app.get('/master/status', (req,res) => res.json({success:true,strategy:'MASTER_X
 app.get("/status", (req,res) => res.json({
   success:true,
   status:"ok",
-  service:"XAUUSD Legacy Service Shell + 200 Strategy + 10 Pinpoint Engine",
+  service:"XAUUSD VIP15 + VIP10 Engine",
   uptimeSeconds:Math.floor(process.uptime()),
   timestamp:new Date().toISOString(),
   googleSheetsWebhookConfigured:Boolean(GOOGLE_SHEETS_WEBHOOK_URL),
@@ -1824,13 +1824,13 @@ app.get("/status", (req,res) => res.json({
   closedTradeReportsInMemory:dailyTradeReports.length,
   todayIST:istDateKey(),
   todayTradeReports:dailyTradeReports.filter(x => x.dateIST === istDateKey()).length,
-  strategyCount:200, pe10Count:10, totalModels:210, fixedLotSize:0.15, engineStatusEndpoint:"/engine/status",
+  strategyCount:0, pe10Count:0, vip15Count:15, vip10Count:10, totalModels:25, fixedLotSize:0.15, engineStatusEndpoint:"/engine/status",
   marketPriceValidation:marketDataStatus,
   note:"A closed trade reaches Google Sheets only if the Liquid executor POSTs it to /report/trade or /risk/:strategy/result. Reports are currently held in memory and reset on restart."
 }));
 
 app.get("/", (req,res) => res.json({
-  success:true,service:"XAUUSD 200 Strategy + 10 Pinpoint Entry Engine",port:PORT,
+  success:true,service:"XAUUSD VIP15 + VIP10 Entry Engine",port:PORT,
   strategies:["strategy5","p78","orderflow","master"],
   endpoints:[
     "/strategy5/decision","/strategy5/status","/p78/decision","/p78/status",
@@ -1853,7 +1853,7 @@ app.get("/market/price", async (req,res) => {
 });
 
 app.get("/health", (req,res) => res.json({
-  success:true,status:"ok",service:"XAUUSD Legacy Service Shell + 200 Strategy + 10 Pinpoint Engine",
+  success:true,status:"ok",service:"XAUUSD VIP15 + VIP10 Engine",
   masterPatternEngine:false,
   newStrategyEngineEndpoint:"/engine/status",
   newStrategyCount:200,
@@ -1938,47 +1938,6 @@ function liquidExecutionAuth(req,res,next){
  next();
 }
 
-const PE10=[
- {id:'PE01_ICT_LIQUIDITY_SWEEP_FVG',name:'PE01 — ICT Liquidity Sweep + FVG'},
- {id:'PE02_ICT_SILVER_BULLET',name:'PE02 — ICT Silver Bullet'},
- {id:'PE03_SMC_ORDER_BLOCK_LIQUIDITY_GRAB',name:'PE03 — SMC Order Block + Liquidity Grab'},
- {id:'PE04_TURTLE_SOUP',name:'PE04 — Turtle Soup Reversal'},
- {id:'PE05_AMD_POWER_OF_THREE',name:'PE05 — AMD / Power of Three'},
- {id:'PE06_ICT_UNICORN',name:'PE06 — ICT Unicorn Model'},
- {id:'PE07_BREAKER_BLOCK_FVG',name:'PE07 — Breaker Block + FVG'},
- {id:'PE08_SMT_DIVERGENCE',name:'PE08 — SMT Divergence'},
- {id:'PE09_JUDAS_SWING',name:'PE09 — Judas Swing'},
- {id:'PE10_INDUCEMENT_CHOCH',name:'PE10 — Inducement + CHoCH'}
-];
-// 200 new rule variants: 20 distinct strategy families x 10 parameter sets each.
-const STRATEGY_FAMILIES = [
- {family:'EMA_CROSS',name:'EMA Trend Crossover',params:Array.from({length:10},(_,i)=>({fast:[5,6,7,8,9,10,11,12,13,14][i],slow:[30,35,40,45,50,55,60,65,70,75][i]}))},
- {family:'EMA_PULLBACK',name:'EMA Trend Pullback',params:Array.from({length:10},(_,i)=>({fast:[8,9,10,12,13,14,15,18,20,21][i],slow:[21,24,26,30,34,40,45,50,55,60][i]}))},
- {family:'DONCHIAN_BREAK',name:'Donchian Range Breakout',params:Array.from({length:10},(_,i)=>({period:[8,10,12,14,16,18,20,22,24,26][i],vol:[0,1,1.1,1.2,1.3][i%5]}))},
- {family:'BB_RSI_REVERT',name:'Bollinger RSI Mean Reversion',params:Array.from({length:10},(_,i)=>({period:[14,14,18,18,20,20,22,22,24,24][i],dev:[1.5,1.8,2,2.2,2.4][i%5],rsi:[20,22,24,26,28,30,32,34,36,38][i%10]}))},
- {family:'RSI_MOMENTUM',name:'RSI Momentum Continuation',params:Array.from({length:10},(_,i)=>({period:[5,6,7,8,9,10,11,12,13,14][i],threshold:[50,52,54,55,56,58,60,62,64,65][i]}))},
- {family:'MACD_MOMENTUM',name:'MACD Momentum Cross',params:Array.from({length:10},(_,i)=>({fast:[5,6,7,8,9,10,11,12,13,14][i],slow:[17,19,21,24,26,28,30,32,34,36][i]}))},
- {family:'ATR_BREAKOUT',name:'ATR Volatility Expansion Breakout',params:Array.from({length:10},(_,i)=>({period:[8,10,12,14,16,18,20,22,24,26][i],expansion:[1,1.05,1.1,1.15,1.2,1.25,1.3,1.35,1.4,1.45][i]}))},
- {family:'FIB_PULLBACK',name:'Fibonacci Trend Retracement',params:Array.from({length:10},(_,i)=>({level:[.382,.5,.618,.705,.786,.382,.5,.618,.705,.786][i],trend:[20,34,50,75,100,20,34,50,75,100][i]}))},
- {family:'SWING_REJECTION',name:'Swing Liquidity Wick Rejection',params:Array.from({length:10},(_,i)=>({period:[8,10,12,14,16,18,20,22,24,26][i],wick:[.35,.4,.45,.5,.55,.6,.65,.7,.42,.62][i]}))},
- {family:'INSIDE_BAR',name:'Inside Bar Compression Breakout',params:Array.from({length:10},(_,i)=>({atrMax:[.5,.6,.7,.8,.9,1,1.1,1.2,1.3,1.4][i],trend:[20,34,50,100,20,34,50,100,20,34][i],lookback:[5,6,7,8,9,5,6,7,8,9][i]}))},
- {family:'DMI_TREND',name:'Directional Movement Trend',params:Array.from({length:10},(_,i)=>({period:[7,9,10,12,14,16,18,20,24,28][i],strength:[12,14,16,18,20,22,24,26,28,30][i]}))},
- {family:'STOCHASTIC_REVERSAL',name:'Stochastic Reversal Cross',params:Array.from({length:10},(_,i)=>({period:[5,7,9,10,12,14,16,18,20,21][i],edge:[15,18,20,22,25,75,78,80,82,85][i]}))},
- {family:'CCI_REVERSAL',name:'Commodity Channel Index Reversal',params:Array.from({length:10},(_,i)=>({period:[8,10,12,14,16,18,20,24,28,32][i],edge:[80,90,100,110,120,130,140,150,160,180][i]}))},
- {family:'VWAP_RECLAIM',name:'Rolling VWAP Reclaim',params:Array.from({length:10},(_,i)=>({period:[12,15,18,20,24,30,36,42,48,60][i],buffer:[0,.05,.1,.15,.2,.25,.3,.35,.4,.5][i]}))},
- {family:'SUPERTREND_FLIP',name:'ATR Trend Flip',params:Array.from({length:10},(_,i)=>({period:[7,8,9,10,11,12,14,16,18,20][i],mult:[1.5,1.7,1.9,2,2.2,2.4,2.6,2.8,3,3.2][i]}))},
- {family:'KELTNER_BREAK',name:'Keltner Channel Breakout',params:Array.from({length:10},(_,i)=>({period:[10,12,14,16,18,20,22,24,28,30][i],mult:[1,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8,2][i]}))},
- {family:'BB_SQUEEZE',name:'Bollinger Squeeze Expansion',params:Array.from({length:10},(_,i)=>({period:[12,14,16,18,20,22,24,26,28,30][i],width:[.018,.02,.022,.024,.026,.028,.03,.032,.034,.036][i]}))},
- {family:'RSI_DIVERGENCE',name:'RSI Swing Divergence',params:Array.from({length:10},(_,i)=>({period:[7,8,9,10,11,12,14,16,18,21][i],lookback:[8,10,12,14,16,18,20,22,24,28][i]}))},
- {family:'PIVOT_RETEST',name:'Confirmed Pivot Break Retest',params:Array.from({length:10},(_,i)=>({left:[2,2,3,3,4,4,5,5,6,6][i],right:[2,3,2,3,2,3,2,3,2,3][i]}))},
- {family:'RANGE_FADE',name:'Low Trend Strength Range Fade',params:Array.from({length:10},(_,i)=>({period:[12,14,16,18,20,22,24,28,32,36][i],strength:[18,20,22,24,26,28,30,32,34,36][i]}))}
-];
-const STRATEGY_LIBRARY=STRATEGY_FAMILIES.flatMap(f=>f.params.map((params,i)=>({id:`NEW_${f.family}_${String(i+1).padStart(2,'0')}`,name:`${f.name} ${String(i+1).padStart(2,'0')}`,family:f.family,params}))); 
-const STRATEGY_IDS=STRATEGY_LIBRARY.map(x=>x.id);
-for(const model of STRATEGY_LIBRARY)telegramEnabledByStrategy[model.id]=true;
-for(const model of PE10)telegramEnabledByStrategy[model.id]=true;
-for(const id of STRATEGY_IDS)telegramEnabledByStrategy[id]=true;
-for(const p of PE10)telegramEnabledByStrategy[p.id]=true;
 const VIP15=[
  {id:'VIP_01_LIQUIDITY_SWEEP_REVERSAL',name:'VIP 01 — Liquidity Sweep Reversal'},
  {id:'VIP_02_BOS_RETEST',name:'VIP 02 — Break of Structure Retest'},
@@ -2085,147 +2044,6 @@ function inSilverBulletWindow(date){const p=newYorkParts(date),m=Number(p.hour)*
 function utcHour(date){return new Date(date).getUTCHours();}
 function latestFVG(c){if(c.length<3)return null;const a=c[c.length-3],x=c[c.length-1];if(x.low>a.high)return{side:'BUY',low:a.high,high:x.low};if(x.high<a.low)return{side:'SELL',low:x.high,high:a.low};return null;}
 function findOppositeBlock(c,side,lookback=12){for(let i=c.length-3;i>=Math.max(0,c.length-lookback);i--){const z=c[i];if(side==='BUY'&&mBear(z))return{index:i,low:z.low,high:z.open,extreme:z.low};if(side==='SELL'&&mBull(z))return{index:i,low:z.open,high:z.high,extreme:z.high};}return null;}
-function makePECandidate(id,side,c,extreme,reason,rr=2){const x=last(c),levels=makePELevels(side,x.close,extreme,c,rr);if(!levels)return null;return{setupId:id,strategyName:PE10.find(p=>p.id===id)?.name||id,group:'PE10 PINPOINT ENTRY',direction:side,...levels,entryTimeframe:'1M',candleTime:x.time,reason};}
-function scanPE10Core(c,bias,sessionCandles=[]){const out=[],x=last(c),p=c[c.length-2],atr=mAtrLast(c);if(!x||!p||!atr)return out;const hist=c.slice(0,-1),recent=hist.slice(-30),priorHigh=mMax(recent.map(z=>z.high)),priorLow=mMin(recent.map(z=>z.low)),piv=mPivots(hist,2,2),swingHigh=last(piv.highs),swingLow=last(piv.lows),fvg=latestFVG(c);const bullSweep=x.low<priorLow&&x.close>priorLow,bearSweep=x.high>priorHigh&&x.close<priorHigh;const bullDisp=mBull(x)&&mBody(x)>=atr*.8&&x.close>=x.low+mRange(x)*.72,bearDisp=mBear(x)&&mBody(x)>=atr*.8&&x.close<=x.high-mRange(x)*.72;const bullChoch=!!(swingHigh&&x.close>swingHigh.p),bearChoch=!!(swingLow&&x.close<swingLow.p);
- const add=(id,side,extreme,reason,rr=2)=>{const s=makePECandidate(id,side,c,extreme,reason,rr);if(s)out.push(s);};
- // PE01: sweep of a recent external liquidity level, displacement and same-direction FVG.
- if(bullSweep&&bullDisp&&fvg?.side==='BUY')add('PE01_ICT_LIQUIDITY_SWEEP_FVG','BUY',Math.min(x.low,priorLow),'Sell-side liquidity swept, bullish displacement and bullish three-candle FVG');
- if(bearSweep&&bearDisp&&fvg?.side==='SELL')add('PE01_ICT_LIQUIDITY_SWEEP_FVG','SELL',Math.max(x.high,priorHigh),'Buy-side liquidity swept, bearish displacement and bearish three-candle FVG');
- // PE02: Silver Bullet window plus liquidity raid, displacement and FVG.
- if(inSilverBulletWindow(new Date(x.time))&&bullSweep&&bullDisp&&fvg?.side==='BUY')add('PE02_ICT_SILVER_BULLET','BUY',x.low,'New York Silver Bullet time window + sell-side raid + displacement + FVG');
- if(inSilverBulletWindow(new Date(x.time))&&bearSweep&&bearDisp&&fvg?.side==='SELL')add('PE02_ICT_SILVER_BULLET','SELL',x.high,'New York Silver Bullet time window + buy-side raid + displacement + FVG');
- // PE03: liquidity raid then displacement through a recent opposing candle block.
- if(bullSweep&&bullChoch){const ob=findOppositeBlock(hist,'BUY');if(ob&&x.close>ob.high)add('PE03_SMC_ORDER_BLOCK_LIQUIDITY_GRAB','BUY',Math.min(x.low,ob.extreme),'Sell-side grab followed by bullish CHoCH through last bearish order-block');}
- if(bearSweep&&bearChoch){const ob=findOppositeBlock(hist,'SELL');if(ob&&x.close<ob.low)add('PE03_SMC_ORDER_BLOCK_LIQUIDITY_GRAB','SELL',Math.max(x.high,ob.extreme),'Buy-side grab followed by bearish CHoCH through last bullish order-block');}
- // PE04: Turtle Soup — take a prior 20-bar extreme and close back inside.
- const hi20=mMax(hist.slice(-20).map(z=>z.high)),lo20=mMin(hist.slice(-20).map(z=>z.low));if(x.low<lo20&&x.close>lo20)add('PE04_TURTLE_SOUP','BUY',x.low,'False breakdown below prior 20-bar low, close reclaimed the range');if(x.high>hi20&&x.close<hi20)add('PE04_TURTLE_SOUP','SELL',x.high,'False breakout above prior 20-bar high, close reclaimed the range');
- // PE05: accumulation compression followed by session manipulation and reclaim.
- const asia=sessionCandles.filter(z=>{const h=utcHour(z.time);return h>=0&&h<6;});if(asia.length>=20){const ah=mMax(asia.map(z=>z.high)),al=mMin(asia.map(z=>z.low)),sessionAtr=mAtrLast(sessionCandles)||atr,range=ah-al;if(range<=sessionAtr*6&&utcHour(x.time)>=7&&utcHour(x.time)<=16){if(x.low<al&&x.close>al&&bullDisp)add('PE05_AMD_POWER_OF_THREE','BUY',x.low,'Asia accumulation range swept below during London/NY active hours, then bullish expansion reclaimed range');if(x.high>ah&&x.close<ah&&bearDisp)add('PE05_AMD_POWER_OF_THREE','SELL',x.high,'Asia accumulation range swept above during London/NY active hours, then bearish expansion reclaimed range');}}
- // PE06: Unicorn approximation — bullish/bearish breaker overlap with a fresh FVG.
- if(fvg){const ob=findOppositeBlock(hist,fvg.side);if(ob){const overlap=fvg.low<=ob.high&&fvg.high>=ob.low;if(overlap&&((fvg.side==='BUY'&&x.close>ob.high)||(fvg.side==='SELL'&&x.close<ob.low)))add('PE06_ICT_UNICORN',fvg.side,fvg.side==='BUY'?Math.min(x.low,ob.extreme):Math.max(x.high,ob.extreme),'Breaker/order-block zone overlaps fresh FVG and displacement confirms direction');}}
- // PE07: breaker retest — close through prior opposite block, then retest its boundary with FVG.
- if(fvg){const ob=findOppositeBlock(hist,fvg.side);if(ob){const retest=fvg.side==='BUY'?x.low<=ob.high+atr*.1&&x.close>ob.high:x.high>=ob.low-atr*.1&&x.close<ob.low;if(retest)add('PE07_BREAKER_BLOCK_FVG',fvg.side,fvg.side==='BUY'?Math.min(x.low,ob.extreme):Math.max(x.high,ob.extreme),'Broken order-block boundary retested and held with aligned FVG');}}
- // PE09: Judas swing proxy — first 30 minutes of London/NY session raids Asia range and reclaims.
- if(asia.length>=20){const ah=mMax(asia.map(z=>z.high)),al=mMin(asia.map(z=>z.low)),ld=newYorkParts(new Date(x.time)),nyMin=Number(ld.hour)*60+Number(ld.minute),lon=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(x.time)),lp=Object.fromEntries(lon.map(z=>[z.type,z.value])),lonMin=Number(lp.hour)*60+Number(lp.minute),london=(lonMin>=480&&lonMin<510),ny=(nyMin>=570&&nyMin<600);if((london||ny)&&x.low<al&&x.close>al)add('PE09_JUDAS_SWING','BUY',x.low,'London/NY opening Judas-swing sell-side raid of Asia low and reclaim');if((london||ny)&&x.high>ah&&x.close<ah)add('PE09_JUDAS_SWING','SELL',x.high,'London/NY opening Judas-swing buy-side raid of Asia high and rejection');}
- // PE10: inducement sweep followed by micro-structure CHoCH.
- const last5=hist.slice(-5);if(last5.length===5&&x.low<mMin(last5.map(z=>z.low))&&bullChoch&&mBull(x))add('PE10_INDUCEMENT_CHOCH','BUY',x.low,'Internal sell-side inducement swept, then bullish micro CHoCH');if(last5.length===5&&x.high>mMax(last5.map(z=>z.high))&&bearChoch&&mBear(x))add('PE10_INDUCEMENT_CHOCH','SELL',x.high,'Internal buy-side inducement swept, then bearish micro CHoCH');
- return out;}
-async function scanSMT(c,bias){try{const silver=await getExternalCandles('XAG/USD','1min',150),silverByTime=new Map(silver.map(z=>[new Date(z.time).getTime(),z])),pairs=c.map(g=>({g,s:silverByTime.get(new Date(g.time).getTime())})).filter(z=>z.s);if(pairs.length<50)return[];const prior=pairs.slice(-21,-1),current=last(pairs),goldLow=mMin(prior.map(z=>z.g.low)),silverLow=mMin(prior.map(z=>z.s.low)),goldHigh=mMax(prior.map(z=>z.g.high)),silverHigh=mMax(prior.map(z=>z.s.high));let side=null,extreme=null,reason='';if(current.g.low<goldLow&&current.s.low>=silverLow){side='BUY';extreme=current.g.low;reason='Gold makes a lower low while XAG/USD does not confirm (bullish SMT divergence)';}if(current.g.high>goldHigh&&current.s.high<=silverHigh){side='SELL';extreme=current.g.high;reason='Gold makes a higher high while XAG/USD does not confirm (bearish SMT divergence)';}if(!side)return[];const aligned=pairs.map(z=>z.g);const candidate=makePECandidate('PE08_SMT_DIVERGENCE',side,aligned,extreme,reason,2.5);return candidate?[candidate]:[];}catch(e){return[];}}
-
-function formatIST(value){const d=new Date(value);if(!Number.isFinite(d.getTime()))return String(value);return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(d)+' IST';}
-function mBody(c){ return Math.abs(c.close-c.open); }
-function mRange(c){ return Math.max(c.high-c.low,1e-9); }
-function mUpper(c){ return c.high-Math.max(c.open,c.close); }
-function mLower(c){ return Math.min(c.open,c.close)-c.low; }
-function mBull(c){ return c.close>c.open; }
-function mBear(c){ return c.close<c.open; }
-function mMid(c){ return (c.open+c.close)/2; }
-function mNear(a,b,t){ return Math.abs(a-b)<=t; }
-function mMax(a){ return Math.max(...a); }
-function mMin(a){ return Math.min(...a); }
-function mEmaLast(c,period){ const x=emaSeries(c.map(z=>z.close),period); return last(x); }
-function mRsiLast(c){ return last(rsiSeries(c.map(z=>z.close),14)); }
-function mAtrLast(c){ return last(atrSeries(c,14)); }
-
-function mPivots(c,left=3,right=3){
-  const highs=[],lows=[];
-  // A pivot is only usable after its right-side confirmation candles exist.
-  for(let i=left;i<c.length-right;i++){
-    let hi=true,lo=true;
-    for(let j=i-left;j<=i+right;j++) if(j!==i){
-      if(c[j].high>=c[i].high)hi=false;
-      if(c[j].low<=c[i].low)lo=false;
-    }
-    if(hi)highs.push({i,p:c[i].high});
-    if(lo)lows.push({i,p:c[i].low});
-  }
-  return {highs,lows};
-}
-function sma(values,n){if(values.length<n)return null;const a=values.slice(-n);return a.reduce((x,y)=>x+y,0)/n;}
-function stddev(values,n){if(values.length<n)return null;const a=values.slice(-n),m=a.reduce((x,y)=>x+y,0)/n;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/n);}
-function macdLine(values,fast,slow){const ef=emaSeries(values,fast),es=emaSeries(values,slow);return values.map((_,i)=>Number.isFinite(ef[i])&&Number.isFinite(es[i])?ef[i]-es[i]:null);}
-function dmiSnapshot(c,period){const w=c.slice(-(period+1));if(w.length<period+1)return null;let tr=0,plus=0,minus=0;for(let i=1;i<w.length;i++){const a=w[i-1],b=w[i];tr+=Math.max(b.high-b.low,Math.abs(b.high-a.close),Math.abs(b.low-a.close));const up=b.high-a.high,down=a.low-b.low;if(up>down&&up>0)plus+=up;if(down>up&&down>0)minus+=down;}if(!tr)return null;const p=plus/tr*100,m=minus/tr*100;return{plus:p,minus:m,dx:(Math.abs(p-m)/Math.max(p+m,1e-9))*100};}
-function stochSnapshot(c,period){if(c.length<period+3)return null;const calc=i=>{const w=c.slice(i-period+1,i+1),hi=mMax(w.map(z=>z.high)),lo=mMin(w.map(z=>z.low));return hi===lo?50:(c[i].close-lo)/(hi-lo)*100;};const n=c.length,k=calc(n-1),kp=calc(n-2),d=(k+calc(n-2)+calc(n-3))/3,dp=(kp+calc(n-3)+calc(n-4))/3;return{k,kp,d,dp};}
-function cciSnapshot(c,period){if(c.length<period+1)return null;const tp=c.map(z=>(z.high+z.low+z.close)/3),w=tp.slice(-period),mean=w.reduce((a,b)=>a+b,0)/period,dev=w.reduce((a,b)=>a+Math.abs(b-mean),0)/period;return dev? (tp.at(-1)-mean)/(.015*dev):0;}
-function rollingVwap(c,period){const w=c.slice(-period);let pv=0,v=0;for(const z of w){const vol=Math.max(0,z.volume||0);pv+=((z.high+z.low+z.close)/3)*(vol||1);v+=(vol||1);}return v?pv/v:null;}
-function supertrendDirection(c,period,mult){const a=atrSeries(c,period);let dir=0,upper=0,lower=0,prevDir=0;for(let i=period;i<c.length;i++){const mid=(c[i].high+c[i].low)/2,bu=mid+mult*a[i],bl=mid-mult*a[i];if(i===period){upper=bu;lower=bl;dir=c[i].close>=mid?1:-1;}else{upper=c[i-1].close>upper?Math.min(bu,upper):bu;lower=c[i-1].close<lower?Math.max(bl,lower):bl;prevDir=dir;if(dir===1&&c[i].close<lower)dir=-1;else if(dir===-1&&c[i].close>upper)dir=1;} }return{dir,prevDir,upper,lower};}
-function strategyLookbackBars(strategy){const q=strategy.params;switch(strategy.family){case 'EMA_CROSS':return q.slow+3;case 'EMA_PULLBACK':return Math.max(q.fast,q.slow)+3;case 'DONCHIAN_BREAK':case 'ATR_BREAKOUT':case 'SWING_REJECTION':case 'DMI_TREND':case 'RANGE_FADE':return q.period+3;case 'BB_RSI_REVERT':case 'RSI_MOMENTUM':case 'STOCHASTIC_REVERSAL':case 'CCI_REVERSAL':case 'VWAP_RECLAIM':case 'SUPERTREND_FLIP':case 'KELTNER_BREAK':return q.period+5;case 'MACD_MOMENTUM':return q.slow+3;case 'FIB_PULLBACK':return Math.max(q.trend,100)+3;case 'INSIDE_BAR':return Math.max(q.trend,100)+3;case 'BB_SQUEEZE':return q.period+28;case 'RSI_DIVERGENCE':return Math.max(q.lookback,q.period)+4;case 'PIVOT_RETEST':return q.left+q.right+25;default:return 80;}}
-function evaluateNewStrategy(strategy,c){
- const n=c.length;if(n<strategyLookbackBars(strategy))return null;const x=c[n-1],p=c[n-2],prev=c.slice(0,-1),cl=c.map(z=>z.close),atr=mAtrLast(c);if(!atr||atr<=0)return null;
- const q=strategy.params;let side=null,reason='';
- const trendFast=mEmaLast(c,Math.min(q.trend||20,50)),trendSlow=mEmaLast(c,Math.max(q.trend||50,100));
- if(strategy.family==='EMA_CROSS'){
-  const f=emaSeries(cl,q.fast),sl=emaSeries(cl,q.slow),a=f[n-2],b=sl[n-2],aa=f[n-1],bb=sl[n-1];
-  if([a,b,aa,bb].every(Number.isFinite)&&a<=b&&aa>bb&&x.close>aa){side='BUY';reason=`EMA ${q.fast}/${q.slow} bullish close crossover`;}
-  if([a,b,aa,bb].every(Number.isFinite)&&a>=b&&aa<bb&&x.close<aa){side='SELL';reason=`EMA ${q.fast}/${q.slow} bearish close crossover`;}
- } else if(strategy.family==='EMA_PULLBACK'){
-  const f=mEmaLast(c,q.fast),slow=mEmaLast(c,q.slow);
-  if(f>slow&&x.low<=f&&x.close>f&&mBull(x)){side='BUY';reason=`Uptrend EMA ${q.fast}/${q.slow}; pullback reclaimed fast EMA`;}
-  if(f<slow&&x.high>=f&&x.close<f&&mBear(x)){side='SELL';reason=`Downtrend EMA ${q.fast}/${q.slow}; pullback rejected fast EMA`;}
- } else if(strategy.family==='DONCHIAN_BREAK'){
-  const w=prev.slice(-q.period),hi=mMax(w.map(z=>z.high)),lo=mMin(w.map(z=>z.low)),vavg=sma(prev.map(z=>z.volume||0),20),vok=!q.vol||!vavg||vavg===0||(x.volume||0)>=vavg*q.vol;
-  if(x.close>hi&&p.close<=hi&&vok){side='BUY';reason=`${q.period}-bar Donchian high close breakout; volume factor ${q.vol}`;}
-  if(x.close<lo&&p.close>=lo&&vok){side='SELL';reason=`${q.period}-bar Donchian low close breakdown; volume factor ${q.vol}`;}
- } else if(strategy.family==='BB_RSI_REVERT'){
-  const mid=sma(cl,q.period),sd=stddev(cl,q.period),r=last(rsiSeries(cl,q.period));if(mid!==null&&sd!==null&&Number.isFinite(r)){const upper=mid+q.dev*sd,lower=mid-q.dev*sd;
-   if(p.close<mid-q.dev*sd&&x.close>lower&&r<q.rsi&&mBull(x)){side='BUY';reason=`Bollinger ${q.period}/${q.dev} lower-band reclaim with RSI ${r.toFixed(1)}`;}
-   if(p.close>mid+q.dev*sd&&x.close<upper&&r>100-q.rsi&&mBear(x)){side='SELL';reason=`Bollinger ${q.period}/${q.dev} upper-band rejection with RSI ${r.toFixed(1)}`;}}
- } else if(strategy.family==='RSI_MOMENTUM'){
-  const r=rsiSeries(cl,q.period),a=r[n-2],b=r[n-1];if(Number.isFinite(a)&&Number.isFinite(b)&&a<=q.threshold&&b>q.threshold&&mBull(x)){side='BUY';reason=`RSI ${q.period} crossed up through ${q.threshold}`;}if(Number.isFinite(a)&&Number.isFinite(b)&&a>=100-q.threshold&&b<100-q.threshold&&mBear(x)){side='SELL';reason=`RSI ${q.period} crossed down through ${100-q.threshold}`;}
- } else if(strategy.family==='MACD_MOMENTUM'){
-  const line=macdLine(cl,q.fast,q.slow),sig=emaSeries(line.map(z=>Number.isFinite(z)?z:0),9),a=line[n-2]-sig[n-2],b=line[n-1]-sig[n-1];if(Number.isFinite(a)&&Number.isFinite(b)&&a<=0&&b>0){side='BUY';reason=`MACD ${q.fast}/${q.slow}/9 bullish signal-line cross`;}if(Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b<0){side='SELL';reason=`MACD ${q.fast}/${q.slow}/9 bearish signal-line cross`;}
- } else if(strategy.family==='ATR_BREAKOUT'){
-  const w=prev.slice(-q.period),hi=mMax(w.map(z=>z.high)),lo=mMin(w.map(z=>z.low)),atrPrev=mAtrLast(prev);if(atrPrev&&atr>=atrPrev*q.expansion&&x.close>hi){side='BUY';reason=`ATR expansion ${q.expansion}x with ${q.period}-bar high breakout`;}if(atrPrev&&atr>=atrPrev*q.expansion&&x.close<lo){side='SELL';reason=`ATR expansion ${q.expansion}x with ${q.period}-bar low breakdown`;}
- } else if(strategy.family==='FIB_PULLBACK'){
-  const w=prev.slice(-80),hi=mMax(w.map(z=>z.high)),lo=mMin(w.map(z=>z.low)),range=hi-lo,fast=mEmaLast(c,q.trend),slow=mEmaLast(c,Math.min(q.trend*2,200)),level=q.level;
-  if(range>atr*3&&fast>slow){const fib=hi-range*level;if(x.low<=fib+atr*.12&&x.close>fib&&mBull(x)){side='BUY';reason=`Bull trend Fibonacci ${level} retracement rejection; EMA ${q.trend} bias`;}}
-  if(range>atr*3&&fast<slow){const fib=lo+range*level;if(x.high>=fib-atr*.12&&x.close<fib&&mBear(x)){side='SELL';reason=`Bear trend Fibonacci ${level} retracement rejection; EMA ${q.trend} bias`;}}
- } else if(strategy.family==='SWING_REJECTION'){
-  const w=prev.slice(-q.period),hi=mMax(w.map(z=>z.high)),lo=mMin(w.map(z=>z.low)),range=mRange(x);
-  if(x.low<lo&&x.close>lo&&mLower(x)/range>=q.wick&&mBull(x)){side='BUY';reason=`${q.period}-bar sell-side sweep; lower wick ${(mLower(x)/range).toFixed(2)} reclaimed support`;}
-  if(x.high>hi&&x.close<hi&&mUpper(x)/range>=q.wick&&mBear(x)){side='SELL';reason=`${q.period}-bar buy-side sweep; upper wick ${(mUpper(x)/range).toFixed(2)} rejected resistance`;}
- } else if(strategy.family==='INSIDE_BAR'){
-  const mother=c[n-3],insideCandle=p,inside=insideCandle.high<mother.high&&insideCandle.low>mother.low,range=mRange(insideCandle),ema=mEmaLast(c,q.trend),emaSlow=mEmaLast(c,Math.min(q.trend*2,200));
-  if(inside&&range<=atr*q.atrMax&&ema>emaSlow&&x.close>mother.high){side='BUY';reason=`Inside-bar compression (${q.lookback} setting), bullish EMA trend and mother-bar break`;}
-  if(inside&&range<=atr*q.atrMax&&ema<emaSlow&&x.close<mother.low){side='SELL';reason=`Inside-bar compression (${q.lookback} setting), bearish EMA trend and mother-bar break`;}
- }
- else if(strategy.family==='DMI_TREND'){
-  const d=dmiSnapshot(c,q.period);if(d&&d.dx>=q.strength&&d.plus>d.minus&&mBull(x)){side='BUY';reason=`DMI ${q.period} directional strength ${d.dx.toFixed(1)}; +DI leads -DI`; }if(d&&d.dx>=q.strength&&d.minus>d.plus&&mBear(x)){side='SELL';reason=`DMI ${q.period} directional strength ${d.dx.toFixed(1)}; -DI leads +DI`;}
- } else if(strategy.family==='STOCHASTIC_REVERSAL'){
-  const st=stochSnapshot(c,q.period);if(st&&st.kp<=q.edge&&st.k>st.d&&st.kp<=st.dp&&mBull(x)){side='BUY';reason=`Stochastic ${q.period} bullish K/D cross from oversold zone ${q.edge}`;}if(st&&st.kp>=q.edge&&st.k<st.d&&st.kp>=st.dp&&mBear(x)){side='SELL';reason=`Stochastic ${q.period} bearish K/D cross from overbought zone ${q.edge}`;}
- } else if(strategy.family==='CCI_REVERSAL'){
-  const cciPrev=cciSnapshot(c.slice(0,-1),q.period),cci=cciSnapshot(c,q.period);if(cciPrev!==null&&cciPrev<=-q.edge&&cci>-q.edge&&mBull(x)){side='BUY';reason=`CCI ${q.period} recovered above -${q.edge}`;}if(cciPrev!==null&&cciPrev>=q.edge&&cci<q.edge&&mBear(x)){side='SELL';reason=`CCI ${q.period} fell below +${q.edge}`;}
- } else if(strategy.family==='VWAP_RECLAIM'){
-  const v=rollingVwap(prev,q.period);if(v!==null&&p.close<=v-atr*q.buffer&&x.close>v&&mBull(x)){side='BUY';reason=`Rolling VWAP ${q.period} reclaimed with ${q.buffer} ATR offset`; }if(v!==null&&p.close>=v+atr*q.buffer&&x.close<v&&mBear(x)){side='SELL';reason=`Rolling VWAP ${q.period} rejected with ${q.buffer} ATR offset`;}
- } else if(strategy.family==='SUPERTREND_FLIP'){
-  const st=supertrendDirection(c,q.period,q.mult);if(st&&st.dir===1&&st.prevDir===-1){side='BUY';reason=`ATR trend flip bullish; period ${q.period}, multiplier ${q.mult}`;}if(st&&st.dir===-1&&st.prevDir===1){side='SELL';reason=`ATR trend flip bearish; period ${q.period}, multiplier ${q.mult}`;}
- } else if(strategy.family==='KELTNER_BREAK'){
-  const mid=mEmaLast(c,q.period),prevMid=mEmaLast(prev,q.period),upper=mid+atr*q.mult,lower=mid-atr*q.mult;if(p.close<=prevMid+(mAtrLast(prev)||atr)*q.mult&&x.close>upper){side='BUY';reason=`Keltner ${q.period} upper channel close breakout (${q.mult} ATR)`;}if(p.close>=prevMid-(mAtrLast(prev)||atr)*q.mult&&x.close<lower){side='SELL';reason=`Keltner ${q.period} lower channel close breakdown (${q.mult} ATR)`;}
- } else if(strategy.family==='BB_SQUEEZE'){
-  const mid=sma(cl,q.period),sd=stddev(cl,q.period),width=mid?2*2*sd/mid:null,oldWidths=[];for(let j=Math.max(q.period,cl.length-25);j<cl.length-1;j++){const sub=cl.slice(0,j+1),m=sma(sub,q.period),d=stddev(sub,q.period);if(m&&d)oldWidths.push(4*d/m);}const squeeze=width!==null&&width<q.width&&oldWidths.length>0&&width<Math.min(...oldWidths);const hi=mMax(prev.slice(-12).map(z=>z.high)),lo=mMin(prev.slice(-12).map(z=>z.low));if(squeeze&&x.close>hi){side='BUY';reason=`Bollinger squeeze width ${width.toFixed(4)} expanded into upside breakout`; }if(squeeze&&x.close<lo){side='SELL';reason=`Bollinger squeeze width ${width.toFixed(4)} expanded into downside breakout`;}
- } else if(strategy.family==='RSI_DIVERGENCE'){
-  const w=prev.slice(-q.lookback),rsi=rsiSeries(cl,q.period);if(w.length>=q.lookback){const low1=mMin(w.slice(0,Math.floor(w.length/2)).map(z=>z.low)),low2=mMin(w.slice(Math.floor(w.length/2)).map(z=>z.low)),high1=mMax(w.slice(0,Math.floor(w.length/2)).map(z=>z.high)),high2=mMax(w.slice(Math.floor(w.length/2)).map(z=>z.high));const r1=rsi.slice(-(q.lookback+1),-Math.ceil(q.lookback/2)).filter(Number.isFinite),r2=rsi.slice(-Math.ceil(q.lookback/2)-1,-1).filter(Number.isFinite);if(low2<low1&&r1.length&&r2.length&&Math.min(...r2)>Math.min(...r1)&&mBull(x)){side='BUY';reason=`Bullish RSI ${q.period} divergence across ${q.lookback} bars`; }if(high2>high1&&r1.length&&r2.length&&Math.max(...r2)<Math.max(...r1)&&mBear(x)){side='SELL';reason=`Bearish RSI ${q.period} divergence across ${q.lookback} bars`;}}
- } else if(strategy.family==='PIVOT_RETEST'){
-  const piv=mPivots(prev,q.left,q.right),h=last(piv.highs),l=last(piv.lows);if(h&&p.close>h.p&&x.low<=h.p+atr*.15&&x.close>h.p&&mBull(x)){side='BUY';reason=`Confirmed pivot high retest held (${q.left}/${q.right})`; }if(l&&p.close<l.p&&x.high>=l.p-atr*.15&&x.close<l.p&&mBear(x)){side='SELL';reason=`Confirmed pivot low retest rejected (${q.left}/${q.right})`;}
- } else if(strategy.family==='RANGE_FADE'){
-  const d=dmiSnapshot(c,q.period),w=prev.slice(-q.period),hi=mMax(w.map(z=>z.high)),lo=mMin(w.map(z=>z.low));if(d&&d.dx<q.strength&&x.low<=lo+atr*.15&&x.close>lo&&mBull(x)&&mLower(x)>mBody(x)){side='BUY';reason=`Range-bound market (DMI strength ${d.dx.toFixed(1)}); support wick reclaim`; }if(d&&d.dx<q.strength&&x.high>=hi-atr*.15&&x.close<hi&&mBear(x)&&mUpper(x)>mBody(x)){side='SELL';reason=`Range-bound market (DMI strength ${d.dx.toFixed(1)}); resistance wick rejection`;}
- }
- return side?{side,reason,extreme:side==='BUY'?Math.min(x.low,p.low):Math.max(x.high,p.high),atr}:null;
-}
-async function scanPatternLibrary(bias,one,five){
- const setup=last(five),entryCandle=last(one);if(five.length<2||one.length<1||!setup||!entryCandle||new Date(entryCandle.time)<=new Date(setup.time))return[];
- const out=[];for(const strategy of STRATEGY_LIBRARY){const requiredBars=strategyLookbackBars(strategy);if(five.length<requiredBars)continue;const strategyCandles=five.slice(-requiredBars);const hit=evaluateNewStrategy(strategy,strategyCandles);if(!hit)continue;
-  const confirmed=hit.side==='BUY'?entryCandle.close>setup.high:entryCandle.close<setup.low;if(!confirmed)continue;
-  const entry=entryCandle.close,buffer=Math.max(hit.atr*.18,.15),sl=hit.side==='BUY'?hit.extreme-buffer:hit.extreme+buffer;
-  if((hit.side==='BUY'&&sl>=entry)||(hit.side==='SELL'&&sl<=entry))continue;
-  const target=resolveTarget(hit.side,entry,sl,one,2);if(!target.tp||target.rr<1.5)continue;
-  out.push({setupId:strategy.id,strategyName:strategy.name,group:`NEW ${strategy.family}`,direction:hit.side,entry:round(entry),stopLoss:round(sl),takeProfit:target.tp,rr:target.rr,entryTimeframe:'1M',setupTimeframe:'5M',candleTime:entryCandle.time,reason:hit.reason+' | 1M close confirmed beyond completed 5M setup candle'});
- }
- return out;
-}
-// VIP 15: independent institutional-style setup models. Each requires a completed
-// 5M setup candle AND a later completed 1M directional confirmation candle.
-// Stops are beyond the structural invalidation point with a volatility buffer. No artificial minimum stop distance is imposed; every published trade must have a confirmed target of at least 2R, with no upper RR cap.
 async function scanVIP15(biasData,one,five){
  if(!Array.isArray(one)||one.length<20||!Array.isArray(five)||five.length<55)return[];
  const x=last(five),hist=five.slice(0,-1),entryCandle=last(one),atr5=mAtrLast(five),atr1=mAtrLast(one);
@@ -2425,7 +2243,7 @@ async function scanVIP50(biasData,one,five){
  return out;
 }
 
-async function scanEngine(){const [biasData,onerm,fiverm]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message})),getCandles('5min',150).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message}))]);const one=onerm.data,five=fiverm.data,bias=biasData.bias;if(fiverm.error&&/stale\/invalid|deviation|Live quote unavailable|quote invalid\/stale|market closed|price mismatch/i.test(fiverm.error))throw new Error('5M market-data safety check failed; signal scan blocked: '+fiverm.error);let pe=one.length>=31?scanPE10Core(one,bias,five):[],library=[];if(one.length>=50)pe.push(...await scanSMT(one,bias));library=await scanPatternLibrary(bias,one,five);const vip=await scanVIP15(biasData,one,five);const vip50=await scanVIP50(biasData,one,five);const all=[...pe,...library,...vip,...vip50],dedup=new Set(),signals=[];for(const s of all){if(!Number.isFinite(Number(s.rr))||Number(s.rr)<2)continue;const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,dataAvailability:{oneMinute:one.length,fiveMinute:five.length,hourly:biasData.historyBars.h1,fifteenMinute:biasData.historyBars.m15,oneMinuteError:onerm.error,fiveMinuteError:fiverm.error},signalCount:signals.length,signals};lastEngineError=null;publishLiquidSignals(signals);for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
+async function scanEngine(){const [biasData,onerm,fiverm]=await Promise.all([getHigherTimeframeBias(),getCandles('1min',60).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message})),getCandles('5min',150).then(data=>({data,error:null})).catch(error=>({data:[],error:error.message}))]);const one=onerm.data,five=fiverm.data,bias=biasData.bias;if(fiverm.error&&/stale\/invalid|deviation|Live quote unavailable|quote invalid\/stale|market closed|price mismatch/i.test(fiverm.error))throw new Error('5M market-data safety check failed; signal scan blocked: '+fiverm.error);const vip=await scanVIP15(biasData,one,five);const vip50=await scanVIP50(biasData,one,five);const all=[...vip,...vip50],dedup=new Set(),signals=[];for(const s of all){if(!Number.isFinite(Number(s.rr))||Number(s.rr)<2)continue;const signalId=[s.setupId,s.direction,s.candleTime,round(s.entry,3)].join('|');if(dedup.has(signalId))continue;dedup.add(signalId);signals.push({...s,signalId,instrument:OUTPUT_SYMBOL,lots:LOT_SIZE,contextTimeframes:['1H','15M'],entryTimeframe:'1M',generatedAt:new Date().toISOString(),candleTimeIST:formatIST(s.candleTime),higherTimeframeBias:bias,higherTimeframeAnalysis:biasData,executable:true});}lastEngineScan={generatedAt:new Date().toISOString(),bias,biasData,dataAvailability:{oneMinute:one.length,fiveMinute:five.length,hourly:biasData.historyBars.h1,fifteenMinute:biasData.historyBars.m15,oneMinuteError:onerm.error,fiveMinuteError:fiverm.error},signalCount:signals.length,signals};lastEngineError=null;publishLiquidSignals(signals);for(const s of signals)await dispatchSignal(s);return lastEngineScan;}
 let scanBusy=false;async function periodicScan(){if(scanBusy)return;scanBusy=true;try{const r=await scanEngine();console.log('Pinpoint Engine scan:',r.signalCount,'signals; bias:',r.bias);}catch(e){lastEngineError=e.message;console.error('Pinpoint Engine scan error:',e.message);}finally{scanBusy=false;}}
 
 async function getDailyClosedTrades(dateKey=istDateKey()){if(GOOGLE_SHEETS_WEBHOOK_URL&&GOOGLE_SHEETS_READ_KEY){try{const u=new URL(GOOGLE_SHEETS_WEBHOOK_URL);u.searchParams.set('action','report');u.searchParams.set('date',dateKey);u.searchParams.set('key',GOOGLE_SHEETS_READ_KEY);const r=await fetch(u.toString(),{signal:AbortSignal.timeout(15000)}),j=await r.json();if(r.ok&&j.success===true&&Array.isArray(j.trades))return j.trades;}catch(e){console.error('Google Sheets daily read error:',e.message);}}return closedTrades.filter(x=>x.dateIST===dateKey);}
@@ -2441,12 +2259,7 @@ async function pollTelegramCommands(){
   const u=`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates?offset=${pollTelegramCommands.offset||0}&timeout=0`;
   const r=await fetch(u,{signal:AbortSignal.timeout(10000)}),j=await r.json();
   if(!r.ok||!j.ok||!Array.isArray(j.result))return;
-  // Four independently controlled groups: base 200, Pinpoint PE10, VIP15 and VIP10.
-  const base200=STRATEGY_LIBRARY.map(x=>x.id);
-  const pinpoint10=PE10.map(x=>x.id);
-  const vip15Ids=VIP15.map(x=>x.id);
-  const vip10Ids=VIP50.map(x=>x.id);
-  const all210=[...base200,...pinpoint10];
+  const vip15Ids=VIP15.map(x=>x.id),vip10Ids=VIP50.map(x=>x.id),allVip=[...vip15Ids,...vip10Ids];
   const setGroup=(ids,enabled)=>{for(const id of ids)telegramEnabledByStrategy[id]=enabled;};
   const countGroup=ids=>ids.filter(id=>telegramEnabledByStrategy[id]===true).length;
   const reportGroup=(label,ids)=>`${label}: ${countGroup(ids)}/${ids.length} ON`;
@@ -2458,42 +2271,24 @@ async function pollTelegramCommands(){
    if(cmd==='/rahulreport'){
     await sendDailyReport(istDateKey());
    }else if(cmd==='/stop_all'){
-    for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=false;
-    await sendTelegram('All Telegram signals OFF: 200 + Pinpoint 10 + VIP15 + VIP10.');
+    setGroup(allVip,false);await sendTelegram('All VIP Telegram signals OFF: VIP15 + VIP10.');
    }else if(cmd==='/start_all'){
-    for(const k of Object.keys(telegramEnabledByStrategy))telegramEnabledByStrategy[k]=true;
-    await sendTelegram('All Telegram signals ON: 200 + Pinpoint 10 + VIP15 + VIP10.');
-   }else if(cmd==='/stop_200'){
-    setGroup(base200,false);await sendTelegram('200 base strategies Telegram signals OFF. Pinpoint 10, VIP15 and VIP10 unchanged.');
-   }else if(cmd==='/start_200'){
-    setGroup(base200,true);await sendTelegram('200 base strategies Telegram signals ON. Pinpoint 10, VIP15 and VIP10 unchanged.');
-   }else if(cmd==='/status_200'){
-    await sendTelegram(reportGroup('200 base strategies',base200));
-   }else if(cmd==='/stop_pinpoint'||cmd==='/stop_pe10'){
-    setGroup(pinpoint10,false);await sendTelegram('Pinpoint PE10 Telegram signals OFF. 200 base strategies, VIP15 and VIP10 unchanged.');
-   }else if(cmd==='/start_pinpoint'||cmd==='/start_pe10'){
-    setGroup(pinpoint10,true);await sendTelegram('Pinpoint PE10 Telegram signals ON. 200 base strategies, VIP15 and VIP10 unchanged.');
-   }else if(cmd==='/status_pinpoint'||cmd==='/status_pe10'){
-    await sendTelegram(reportGroup('Pinpoint PE10',pinpoint10));
-   }else if(cmd==='/stop_210'){
-    setGroup(all210,false);await sendTelegram('Combined 210 OFF: 200 base + Pinpoint PE10. VIP15 and VIP10 unchanged.');
-   }else if(cmd==='/start_210'){
-    setGroup(all210,true);await sendTelegram('Combined 210 ON: 200 base + Pinpoint PE10. VIP15 and VIP10 unchanged.');
+    setGroup(allVip,true);await sendTelegram('All VIP Telegram signals ON: VIP15 + VIP10.');
    }else if(cmd==='/stop_vip15'||cmd==='/stop_higher'){
-    setGroup(vip15Ids,false);await sendTelegram('VIP15 Telegram signals OFF. 200, Pinpoint 10 and VIP10 unchanged.');
+    setGroup(vip15Ids,false);await sendTelegram('VIP15 Telegram signals OFF. VIP10 unchanged.');
    }else if(cmd==='/start_vip15'||cmd==='/start_higher'){
-    setGroup(vip15Ids,true);await sendTelegram('VIP15 Telegram signals ON. 200, Pinpoint 10 and VIP10 unchanged.');
+    setGroup(vip15Ids,true);await sendTelegram('VIP15 Telegram signals ON. VIP10 unchanged.');
    }else if(cmd==='/status_vip15'||cmd==='/status_higher'){
     await sendTelegram(reportGroup('VIP15',vip15Ids));
    }else if(cmd==='/stop_vip10'||cmd==='/stop_vip50'){
-    setGroup(vip10Ids,false);await sendTelegram('VIP10 Telegram signals OFF. 200, Pinpoint 10 and VIP15 unchanged.');
+    setGroup(vip10Ids,false);await sendTelegram('VIP10 Telegram signals OFF. VIP15 unchanged.');
    }else if(cmd==='/start_vip10'||cmd==='/start_vip50'){
-    setGroup(vip10Ids,true);await sendTelegram('VIP10 Telegram signals ON. 200, Pinpoint 10 and VIP15 unchanged.');
+    setGroup(vip10Ids,true);await sendTelegram('VIP10 Telegram signals ON. VIP15 unchanged.');
    }else if(cmd==='/status_vip10'||cmd==='/status_vip50'){
     await sendTelegram(reportGroup('VIP10',vip10Ids));
    }else if(cmd==='/status_all'){
-    const total=Object.keys(telegramEnabledByStrategy).length,on=Object.values(telegramEnabledByStrategy).filter(Boolean).length;
-    await sendTelegram(`Telegram Status\n${reportGroup('200 base',base200)}\n${reportGroup('Pinpoint PE10',pinpoint10)}\n${reportGroup('VIP15',vip15Ids)}\n${reportGroup('VIP10',vip10Ids)}\nCombined 210: ${countGroup(all210)}/210 ON\nTotal: ${on}/${total} ON\nFixed lot: ${LOT_SIZE}`);
+    const total=allVip.length,on=countGroup(allVip);
+    await sendTelegram(`Telegram Status\n${reportGroup('VIP15',vip15Ids)}\n${reportGroup('VIP10',vip10Ids)}\nTotal: ${on}/${total} ON\nFixed lot: ${LOT_SIZE}`);
    }
   }
  }catch(e){console.error('Telegram command poll error:',e.message);}
@@ -2502,19 +2297,19 @@ async function pollTelegramCommands(){
 function scheduleDailyReport(){const now=Date.now(),ist=new Date(now+330*60000),hour=ist.getUTCHours(),targetHour=hour<22?22:0;let targetLocal=Date.UTC(ist.getUTCFullYear(),ist.getUTCMonth(),ist.getUTCDate(),targetHour,0,0);if(targetHour===0)targetLocal+=86400000;const delay=Math.max(1000,targetLocal-330*60000-now);setTimeout(async()=>{try{const reportDate=targetHour===0?new Date(Date.now()-330*60000-86400000):new Date();await sendDailyReport(istDateKey(reportDate));}catch(e){console.error('Daily report error:',e.message);}scheduleDailyReport();},delay);}
 
 
-router.get('/status',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString(),telegramConfigured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),googleSheetsWebhookConfigured:!!GOOGLE_SHEETS_WEBHOOK_URL,googleSheetsReadConfigured:!!GOOGLE_SHEETS_READ_KEY,lotSize:LOT_SIZE,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,vip50Count:VIP50.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length+VIP50.length,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',marketPriceValidation:marketDataStatus,lastScan:lastEngineScan?.generatedAt||null,lastError:lastEngineError}));
-router.get('/health',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD Pinpoint Entry Engine',lastError:lastEngineError}));
-router.get('/',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',symbol:OUTPUT_SYMBOL,lotSize:LOT_SIZE,contextTimeframes:['1H','15M'],setupTimeframe:'5M',entryTimeframe:'1M',strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,vip50Count:VIP50.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length+VIP50.length,pe10:PE10,vip15:VIP15,vip50:VIP50,strategies:STRATEGY_LIBRARY.map(({id,name,family})=>({id,name,family})),signalEndpoint:'/engine/signals/decision',statusEndpoint:'/engine/signals/status'}));
+router.get('/status',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD VIP15 + VIP10 Engine',uptimeSeconds:Math.floor(process.uptime()),timestamp:new Date().toISOString(),telegramConfigured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),googleSheetsWebhookConfigured:!!GOOGLE_SHEETS_WEBHOOK_URL,googleSheetsReadConfigured:!!GOOGLE_SHEETS_READ_KEY,lotSize:LOT_SIZE,strategyCount:VIP15.length+VIP50.length,pe10Count:0,vip15Count:VIP15.length,vip10Count:VIP50.length,totalModels:VIP15.length+VIP50.length,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',marketPriceValidation:marketDataStatus,lastScan:lastEngineScan?.generatedAt||null,lastError:lastEngineError}));
+router.get('/health',(req,res)=>res.json({success:true,status:'ok',service:'XAUUSD VIP15 + VIP10 Engine',lastError:lastEngineError}));
+router.get('/',(req,res)=>res.json({success:true,service:'XAUUSD VIP15 + VIP10 Engine',symbol:OUTPUT_SYMBOL,lotSize:LOT_SIZE,contextTimeframes:['1H','15M'],setupTimeframe:'5M',entryTimeframe:'1M',strategyCount:VIP15.length+VIP50.length,pe10Count:0,vip15Count:VIP15.length,vip10Count:VIP50.length,totalModels:VIP15.length+VIP50.length,vip15:VIP15,vip10:VIP50,signalEndpoint:'/engine/signals/decision',statusEndpoint:'/engine/signals/status'}));
 router.get('/market/price',async(req,res)=>{try{const live=await getLiveGoldPrice(),c=await getCandles('5min',150);res.json({success:true,instrument:OUTPUT_SYMBOL,livePrice:live.price,priceSource:live.source,lastClosed5MCandle:{time:last(c).time,close:last(c).close},validation:marketDataStatus});}catch(e){res.status(503).json({success:false,error:e.message,validation:marketDataStatus});}});
 router.get('/signals/decision',auth,async(req,res)=>{try{res.json(await scanEngine());}catch(e){res.status(503).json({success:false,error:e.message,bias:'NEUTRAL',signals:[]});}});
-router.get('/signals/status',(req,res)=>res.json({success:true,service:'XAUUSD Pinpoint Entry Engine',lastScan:lastEngineScan,lastError:lastEngineError,lotSize:LOT_SIZE,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',telegramEnabled:telegramEnabledByStrategy}));
+router.get('/signals/status',(req,res)=>res.json({success:true,service:'XAUUSD VIP15 + VIP10 Engine',lastScan:lastEngineScan,lastError:lastEngineError,lotSize:LOT_SIZE,smtDataAvailable:true,smtDataSource:'Biquote XAGUSD with Twelve Data fallback',telegramEnabled:telegramEnabledByStrategy}));
 // Current Liquid Chart execution endpoints, plus legacy path aliases.
 router.get('/liquid/execution-signal',liquidExecutionAuth,(req,res)=>res.json(liquidExecutionSignal()));
 router.post('/liquid/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal(req,res));
 router.get('/liquid/status',liquidExecutionAuth,(req,res)=>res.json({success:true,autoTrade:LIQUID_AUTO_TRADE,pendingSignals:liquidPendingSignals.size,consumedSignals:liquidConsumedSignalIds.size,lotSize:LOT_SIZE,signalEndpoint:'/engine/liquid/execution-signal',consumeEndpoint:'/engine/liquid/consume'}));
 hostApp.get('/orderflow/execution-signal',liquidExecutionAuth,(req,res)=>res.json(liquidExecutionSignal()));
 hostApp.post('/p78/consume',liquidExecutionAuth,(req,res)=>reserveLiquidSignal(req,res));
-router.get('/strategies',(req,res)=>res.json({success:true,strategyCount:STRATEGY_LIBRARY.length,pe10Count:PE10.length,vip15Count:VIP15.length,vip50Count:VIP50.length,totalModels:STRATEGY_LIBRARY.length+PE10.length+VIP15.length+VIP50.length,pe10:PE10,vip15:VIP15,vip50:VIP50,strategies:STRATEGY_LIBRARY.map(({id,name,family,params})=>({id,name,family,params})),lotSize:LOT_SIZE}));
+router.get('/strategies',(req,res)=>res.json({success:true,strategyCount:VIP15.length+VIP50.length,pe10Count:0,vip15Count:VIP15.length,vip10Count:VIP50.length,totalModels:VIP15.length+VIP50.length,vip15:VIP15,vip10:VIP50,lotSize:LOT_SIZE}));
 router.post('/telegram/:strategy',auth,(req,res)=>{const key=String(req.params.strategy||'').toUpperCase();if(!Object.prototype.hasOwnProperty.call(telegramEnabledByStrategy,key))return res.status(404).json({success:false,error:'Unknown strategy ID'});telegramEnabledByStrategy[key]=!!req.body?.enabled;res.json({success:true,strategy:key,telegramEnabled:telegramEnabledByStrategy[key]});});
 router.get('/telegram/status',(req,res)=>res.json({success:true,configured:!!(TELEGRAM_BOT_TOKEN&&TELEGRAM_CHAT_ID),strategies:telegramEnabledByStrategy}));
 router.post('/report/trade',auth,async(req,res)=>{try{res.json({success:true,...await addClosedTrade(req.body||{})});}catch(e){res.status(400).json({success:false,error:e.message});}});
@@ -2533,5 +2328,5 @@ setInterval(() => newStrategyEngine.scan(), 15000);
 newStrategyEngine.scheduleDailyReport();
 
 app.listen(PORT,"0.0.0.0", () => {
-  console.log(`XAUUSD Legacy Server Shell + 200 Strategy + 10 Pinpoint + VIP15 + VIP50 Engine listening on ${PORT}`);
+  console.log(`XAUUSD VIP15 + VIP10 Engine listening on ${PORT}`);
 });
